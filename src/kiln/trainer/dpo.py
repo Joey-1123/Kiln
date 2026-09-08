@@ -188,15 +188,22 @@ def _run_dpo(
 
     # --- 9. Train ---
     if layer_streaming:
-        log.info("layer_streaming enabled for DPO: checkpointing + canonical keys")
+        from kiln.trainer.layer_stream import (
+            assert_canonical_intersection,
+            canonical_state_dict,
+            configure_streaming,
+        )
+
+        configure_streaming(
+            num_layers=model.config.num_hidden_layers,
+            pool_capacity=2,
+            lookahead=1,
+        )
+        log.info("layer_streaming enabled for DPO: canonical keys, checkpointing, 2-layer window")
         try:
             model.gradient_checkpointing_enable()
         except Exception:
             pass
-        from kiln.trainer.layer_stream import (
-            assert_canonical_intersection,
-            canonical_state_dict,
-        )
 
         model.enable_input_require_grads()
     trainer = DPOTrainer(
