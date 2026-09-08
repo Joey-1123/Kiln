@@ -112,6 +112,78 @@ def probe_auto_awq() -> bool:
         return False
 
 
+def probe_kto_trainer() -> bool:
+    """Check if trl has KTOTrainer."""
+    try:
+        from trl import KTOTrainer  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def probe_simpo_trainer() -> bool:
+    """Check if trl has SimPOTrainer (or its experimental home)."""
+    try:
+        from trl import SimPOTrainer  # noqa: F401
+
+        return True
+    except ImportError:
+        pass
+    try:
+        import trl.experimental.simpo  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def probe_orpo_trainer() -> bool:
+    """Check if trl exposes ORPOTrainer (public or experimental)."""
+    try:
+        from trl import ORPOTrainer  # noqa: F401
+
+        return True
+    except ImportError:
+        pass
+    try:
+        import trl.experimental.orpo  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def probe_grpo_trainer() -> bool:
+    """Check if trl has GRPOTrainer."""
+    try:
+        from trl import GRPOTrainer  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def probe_reward_trainer() -> bool:
+    """Check if trl has RewardTrainer + RewardConfig."""
+    try:
+        from trl import RewardConfig, RewardTrainer  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def probe_online_dpo_trainer() -> bool:
+    """Check if trl has OnlineDPOTrainer + OnlineDPOConfig."""
+    try:
+        from trl import OnlineDPOConfig, OnlineDPOTrainer  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 def probe_all() -> dict[str, bool]:
     """Run all probes and return a capability dict."""
     results = {
@@ -124,6 +196,12 @@ def probe_all() -> dict[str, bool]:
         "awq": probe_awq(),
         "auto_gptq": probe_auto_gptq(),
         "auto_awq": probe_auto_awq(),
+        "kto_trainer": probe_kto_trainer(),
+        "simpo_trainer": probe_simpo_trainer(),
+        "orpo_trainer": probe_orpo_trainer(),
+        "grpo_trainer": probe_grpo_trainer(),
+        "reward_trainer": probe_reward_trainer(),
+        "online_dpo_trainer": probe_online_dpo_trainer(),
     }
     log.debug("capability probes: %s", results)
     return results

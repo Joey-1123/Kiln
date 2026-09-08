@@ -5,7 +5,17 @@ from kiln.recipes import get, load_catalog, names
 
 def test_catalog_loads():
     recipes = load_catalog()
-    assert {r.name for r in recipes} == {"sft-chat", "dpo-pref", "sft-4bit-stream"}
+    assert {r.name for r in recipes} == {
+        "sft-chat",
+        "dpo-pref",
+        "sft-4bit-stream",
+        "kto-pref",
+        "simpo-pref",
+        "orpo-pref",
+        "grpo-rl",
+        "rm-pref",
+        "odpo-pref",
+    }
 
 
 def test_get_and_fields():

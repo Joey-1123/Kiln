@@ -308,12 +308,26 @@ def data_preview(
             count += 1
 
 
+_TRAINERS = {
+    "sft": "kiln.trainer.sft:train_sft",
+    "dpo": "kiln.trainer.dpo:train_dpo",
+    "kto": "kiln.trainer.kto:train_kto",
+    "simpo": "kiln.trainer.simpo:train_simpo",
+    "orpo": "kiln.trainer.orpo:train_orpo",
+    "grpo": "kiln.trainer.grpo:train_grpo",
+    "reward": "kiln.trainer.reward:train_reward",
+    "online_dpo": "kiln.trainer.online_dpo:train_online_dpo",
+}
+
+
 @app.command()
 def train(
     config: Annotated[str, typer.Option("--config", "-c", help="Path to kiln.yaml")],
-    mode: Annotated[str, typer.Option("--mode", "-m", help="sft or dpo")] = "sft",
+    mode: Annotated[
+        str, typer.Option("--mode", "-m", help="sft|dpo|kto|simpo|orpo|grpo|reward")
+    ] = "sft",
 ) -> None:
-    """Fine-tune a model (SFT/DPO via QLoRA)."""
+    """Fine-tune a model (SFT/DPO/KTO/SimPO/ORPO/GRPO/reward via QLoRA)."""
     from kiln.config.config_sha import recipe_hash
     from kiln.config.schema import load_config
     from kiln.tracking.runs import RunTracker
@@ -336,51 +350,34 @@ def train(
     )
     console.print(f"[dim]Run #{run_record.id} started (sha={sha}, mode={mode})[/dim]")
 
-    if mode == "sft":
-        from kiln.trainer.sft import train_sft
+    batch_size = cfg.recipe.training.batch_size
+    if not isinstance(batch_size, int):
+        batch_size = 4 if mode == "sft" else 2
 
-        result = train_sft(
-            model_path=cfg.recipe.model.base,
-            dataset_path=str(cfg.recipe.data.train) if cfg.recipe.data else "",
-            output_dir=str(cfg.recipe.output.dir),
-            config=cfg.model_dump(mode="json"),
-            lora_rank=cfg.recipe.training.lora.r,
-            lora_alpha=cfg.recipe.training.lora.alpha,
-            lora_dropout=cfg.recipe.training.lora.dropout,
-            batch_size=(
-                cfg.recipe.training.batch_size
-                if isinstance(cfg.recipe.training.batch_size, int) else 4
-            ),
-            epochs=cfg.recipe.training.epochs,
-            lr=cfg.recipe.training.lr,
-            seed=cfg.recipe.training.seed,
-            quantization=cfg.recipe.training.quantization,
-            layer_streaming=cfg.recipe.training.layer_streaming,
-        )
-    elif mode == "dpo":
-        from kiln.trainer.dpo import train_dpo
-
-        result = train_dpo(
-            model_path=cfg.recipe.model.base,
-            dataset_path=str(cfg.recipe.data.train) if cfg.recipe.data else "",
-            output_dir=str(cfg.recipe.output.dir),
-            config=cfg.model_dump(mode="json"),
-            lora_rank=cfg.recipe.training.lora.r,
-            lora_alpha=cfg.recipe.training.lora.alpha,
-            lora_dropout=cfg.recipe.training.lora.dropout,
-            batch_size=(
-                cfg.recipe.training.batch_size
-                if isinstance(cfg.recipe.training.batch_size, int) else 2
-            ),
-            epochs=cfg.recipe.training.epochs,
-            lr=cfg.recipe.training.lr,
-            seed=cfg.recipe.training.seed,
-            quantization=cfg.recipe.training.quantization,
-            layer_streaming=cfg.recipe.training.layer_streaming,
-        )
-    else:
-        console.print(f"[red]Unknown mode: {mode!r}. Use 'sft' or 'dpo'.[/red]")
+    entry = _TRAINERS.get(mode)
+    if entry is None:
+        valid = "', '".join(_TRAINERS)
+        console.print(f"[red]Unknown mode: {mode!r}. Use '{valid}'.[/red]")
         raise typer.Exit(exitcodes.USAGE)
+    import importlib
+
+    module_name, func_name = entry.split(":")
+    trainer = getattr(importlib.import_module(module_name), func_name)
+    result = trainer(
+        model_path=cfg.recipe.model.base,
+        dataset_path=str(cfg.recipe.data.train) if cfg.recipe.data else "",
+        output_dir=str(cfg.recipe.output.dir),
+        config=cfg.model_dump(mode="json"),
+        lora_rank=cfg.recipe.training.lora.r,
+        lora_alpha=cfg.recipe.training.lora.alpha,
+        lora_dropout=cfg.recipe.training.lora.dropout,
+        batch_size=batch_size,
+        epochs=cfg.recipe.training.epochs,
+        lr=cfg.recipe.training.lr,
+        seed=cfg.recipe.training.seed,
+        quantization=cfg.recipe.training.quantization,
+        layer_streaming=cfg.recipe.training.layer_streaming,
+    )
 
     if result.success:
         tracker.finish_run(

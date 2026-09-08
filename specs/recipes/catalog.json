@@ -24,5 +24,53 @@
     "lr": 2e-5,
     "layer_streaming": true,
     "quantization": "4bit"
+  },
+  {
+    "name": "kto-pref",
+    "kind": "kto",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "simpo-pref",
+    "kind": "simpo",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "orpo-pref",
+    "kind": "orpo",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "grpo-rl",
+    "kind": "grpo",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 1e-6
+  },
+  {
+    "name": "rm-pref",
+    "kind": "reward",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 1e-5
+  },
+  {
+    "name": "odpo-pref",
+    "kind": "online_dpo",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
   }
 ]
