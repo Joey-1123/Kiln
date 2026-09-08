@@ -72,5 +72,109 @@
     "dataset": "auto",
     "epochs": 1,
     "lr": 5e-6
+  },
+  {
+    "name": "ipo-pref",
+    "kind": "ipo",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "bco-pref",
+    "kind": "bco",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "pref-generic",
+    "kind": "preference",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "ppo-rl",
+    "kind": "ppo",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 1e-6
+  },
+  {
+    "name": "cont-pretrain",
+    "kind": "pretrain",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 1e-4
+  },
+  {
+    "name": "kd-distill",
+    "kind": "distill",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "embed",
+    "kind": "embedding",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "prm",
+    "kind": "prm",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "clf",
+    "kind": "classifier",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "rerank",
+    "kind": "reranker",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "ce",
+    "kind": "cross_encoder",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "unlearn-npo",
+    "kind": "unlearn",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
+  },
+  {
+    "name": "mole-gate",
+    "kind": "mole_routing",
+    "model": "auto",
+    "dataset": "auto",
+    "epochs": 1,
+    "lr": 5e-6
   }
 ]

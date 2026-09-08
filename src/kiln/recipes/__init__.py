@@ -13,7 +13,29 @@ from pathlib import Path
 
 CATALOG_PATH = Path(__file__).resolve().parents[3] / "specs" / "recipes" / "catalog.json"
 
-VALID_KINDS = {"sft", "dpo", "kto", "simpo", "orpo", "grpo", "reward", "online_dpo"}
+VALID_KINDS = {
+    "sft",
+    "dpo",
+    "kto",
+    "simpo",
+    "orpo",
+    "grpo",
+    "reward",
+    "online_dpo",
+    "ipo",
+    "bco",
+    "preference",
+    "ppo",
+    "pretrain",
+    "distill",
+    "embedding",
+    "prm",
+    "classifier",
+    "reranker",
+    "cross_encoder",
+    "unlearn",
+    "mole_routing",
+}
 
 
 @dataclass(frozen=True)

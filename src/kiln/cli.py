@@ -317,6 +317,19 @@ _TRAINERS = {
     "grpo": "kiln.trainer.grpo:train_grpo",
     "reward": "kiln.trainer.reward:train_reward",
     "online_dpo": "kiln.trainer.online_dpo:train_online_dpo",
+    "ipo": "kiln.trainer.ipo:train_ipo",
+    "bco": "kiln.trainer.bco:train_bco",
+    "preference": "kiln.trainer.preference:train_preference",
+    "ppo": "kiln.trainer.ppo:train_ppo",
+    "pretrain": "kiln.trainer.pretrain:train_pretrain",
+    "distill": "kiln.trainer.distill:train_distill",
+    "embedding": "kiln.trainer.embedding:train_embedding",
+    "prm": "kiln.trainer.prm:train_prm",
+    "classifier": "kiln.trainer.classifier:train_classifier",
+    "reranker": "kiln.trainer.classifier:train_reranker",
+    "cross_encoder": "kiln.trainer.classifier:train_cross_encoder",
+    "unlearn": "kiln.trainer.unlearn:train_unlearn",
+    "mole_routing": "kiln.trainer.mole_routing:train_mole_routing",
 }
 
 
@@ -324,10 +337,17 @@ _TRAINERS = {
 def train(
     config: Annotated[str, typer.Option("--config", "-c", help="Path to kiln.yaml")],
     mode: Annotated[
-        str, typer.Option("--mode", "-m", help="sft|dpo|kto|simpo|orpo|grpo|reward")
+        str,
+        typer.Option(
+            "--mode",
+            "-m",
+            help="sft|dpo|kto|simpo|orpo|grpo|reward|online_dpo|ipo|bco|"
+            "preference|ppo|pretrain|distill|embedding|prm|classifier|"
+            "reranker|cross_encoder|unlearn|mole_routing",
+        ),
     ] = "sft",
 ) -> None:
-    """Fine-tune a model (SFT/DPO/KTO/SimPO/ORPO/GRPO/reward via QLoRA)."""
+    """Fine-tune a model (21 modes via QLoRA)."""
     from kiln.config.config_sha import recipe_hash
     from kiln.config.schema import load_config
     from kiln.tracking.runs import RunTracker

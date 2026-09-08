@@ -15,6 +15,19 @@ def test_catalog_loads():
         "grpo-rl",
         "rm-pref",
         "odpo-pref",
+        "ipo-pref",
+        "bco-pref",
+        "pref-generic",
+        "ppo-rl",
+        "cont-pretrain",
+        "kd-distill",
+        "embed",
+        "prm",
+        "clf",
+        "rerank",
+        "ce",
+        "unlearn-npo",
+        "mole-gate",
     }
 
 
