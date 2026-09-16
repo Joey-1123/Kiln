@@ -90,6 +90,7 @@ class TestCPUStreamDispatch:
         assert calls and calls[0]["path"] == "/tmp/ckpt"
         assert calls[0]["kwargs"]["n_ctx"] == 1024
         assert calls[0]["kwargs"]["prefetch_depth"] == 0  # low_ram -> zero-prefetch
+        assert calls[0]["kwargs"]["tier"] == "disk"  # low_ram -> disk tier
 
     @pytest.mark.asyncio
     async def test_dispatch_non_low_ram_keeps_prefetch(
@@ -118,3 +119,4 @@ class TestCPUStreamDispatch:
         ))
 
         assert calls and calls[0]["prefetch_depth"] == 1
+        assert calls[0]["tier"] == "ram"  # default -> ram tier

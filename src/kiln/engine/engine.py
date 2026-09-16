@@ -385,7 +385,7 @@ class Engine:
             b.load_model(
                 req.model_path,
                 n_ctx=req.n_ctx or 2048,
-                tier="ram",
+                tier="disk" if req.low_ram else "ram",
                 prefetch_depth=1 if not req.low_ram else 0,
             )
             self._backend = b
