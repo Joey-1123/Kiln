@@ -76,8 +76,8 @@ jobs:
         id: gguf
         run: |
           kiln export-gguf tests/fixtures/parity/parity_model \
-            --output-dir tests/fixtures/parity/gguf -q Q4_K_M || true
-          echo "gguf=$(ls tests/fixtures/parity/gguf/*.gguf 2>/dev/null | head -1)" >> "$GITHUB_OUTPUT"
+            --output-dir tests/fixtures/parity/gguf -q Q4_K_M
+          echo "gguf=$(ls tests/fixtures/parity/gguf/*.gguf | head -1)" >> "$GITHUB_OUTPUT"
       - name: Run parity gate
         env:
           KILN_PARITY_FIXTURE: tests/fixtures/parity/generated.json
