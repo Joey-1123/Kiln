@@ -27,7 +27,7 @@ class TestChatSession:
         s = ChatSession()
         assert s.messages == []
         assert s.system_prompt == "You are a helpful assistant."
-        assert s.server_url == "http://localhost:8080"
+        assert s.server_url == "http://localhost:8000"
 
     def test_add_user(self) -> None:
         s = ChatSession()

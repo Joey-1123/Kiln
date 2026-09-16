@@ -40,7 +40,7 @@ class ChatSession:
     """Holds chat history, system prompt, and server config for a chat session."""
     messages: list[ChatMessage] = field(default_factory=list)
     system_prompt: str = _SYSTEM_PROMPT_DEFAULT
-    server_url: str = "http://localhost:8080"
+    server_url: str = "http://localhost:8000"
     model_name: str = "default"
 
     def add_user(self, content: str) -> None:
@@ -243,7 +243,7 @@ def _check_server_health(server_url: str) -> bool:
 
 
 def run_chat(
-    server_url: str = "http://localhost:8080",
+    server_url: str = "http://localhost:8000",
     model: str | None = None,
 ) -> None:
     """Entry point for `kiln chat`."""
