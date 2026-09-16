@@ -98,9 +98,17 @@ class CPUBackend:
             use_mmap = True
         if use_mlock is None:
             use_mlock = False
+        if n_batch is None:
+            n_batch = 256
         kv_quant = kv_cache_quant or "f16"
         if kv_quant not in ("f16", "q8_0"):
             raise ValueError(f"Unsupported KV cache quant: {kv_quant}")
+
+        # llama-cpp-python ≥0.3.35 requires GGML_TYPE_* enum constants for
+        # type_k/type_v instead of raw strings.
+        from llama_cpp import GGML_TYPE_F16, GGML_TYPE_Q8_0
+
+        kv_type = GGML_TYPE_Q8_0 if kv_quant == "q8_0" else GGML_TYPE_F16
 
         log.info(
             "Loading CPU model: %s (n_ctx=%d, n_threads=%d, n_batch=%s, "
@@ -115,8 +123,8 @@ class CPUBackend:
             n_batch=n_batch,
             use_mmap=use_mmap,
             use_mlock=use_mlock,
-            type_k=kv_quant,
-            type_v=kv_quant,
+            type_k=kv_type,
+            type_v=kv_type,
         )
         self._model_path = model_path
         log.info("Model loaded: %s", model_path)
