@@ -227,3 +227,31 @@ class TestReleaseSystemMemory:
     def test_returns_bool_linux(self, monkeypatch):
         monkeypatch.setattr(platform, "is_linux", lambda: True)
         assert isinstance(platform.release_system_memory(), bool)
+
+
+class TestAvailableRamBytes:
+    def test_linux_reads_meminfo(self, monkeypatch, tmp_path):
+        meminfo = tmp_path / "meminfo"
+        meminfo.write_text("MemTotal:       16000000 kB\n"
+                           "MemFree:         2000000 kB\n"
+                           "MemAvailable:    3000000 kB\n"
+                           "Buffers:          200000 kB\n", encoding="utf-8")
+        real_open = open
+
+        monkeypatch.setattr(platform, "is_linux", lambda: True)
+        monkeypatch.setattr(platform, "is_macos", lambda: False)
+        monkeypatch.setattr("builtins.open",
+                            lambda p, *a, **k: real_open(meminfo, *a, **k))
+        assert platform.available_ram_bytes() == 3_000_000 * 1024
+
+    def test_non_linux_non_macos_returns_none(self, monkeypatch):
+        monkeypatch.setattr(platform, "is_linux", lambda: False)
+        monkeypatch.setattr(platform, "is_macos", lambda: False)
+        assert platform.available_ram_bytes() is None
+
+    def test_unreadable_meminfo_returns_none(self, monkeypatch):
+        monkeypatch.setattr(platform, "is_linux", lambda: True)
+        monkeypatch.setattr(platform, "is_macos", lambda: False)
+        monkeypatch.setattr("builtins.open",
+                            lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
+        assert platform.available_ram_bytes() is None

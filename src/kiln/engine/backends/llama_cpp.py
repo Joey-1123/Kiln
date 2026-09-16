@@ -104,8 +104,11 @@ class CPUBackend:
         if kv_quant not in ("f16", "q8_0"):
             raise ValueError(f"Unsupported KV cache quant: {kv_quant}")
 
-        # llama-cpp-python ≥0.3.35 requires GGML_TYPE_* enum constants for
-        # type_k/type_v instead of raw strings.
+        # llama-cpp-python >=0.3.35 requires GGML_TYPE_* enum constants for
+        # type_k/type_v instead of raw strings. "q8_0" quantizes the K cache
+        # only and leaves V in f16: fully quantized V fails to create the
+        # llama_context in this build (observed ValueError at load), and K-only
+        # is llama.cpp's conventional low-RAM balance.
         from llama_cpp import GGML_TYPE_F16, GGML_TYPE_Q8_0
 
         kv_type = GGML_TYPE_Q8_0 if kv_quant == "q8_0" else GGML_TYPE_F16
@@ -124,7 +127,7 @@ class CPUBackend:
             use_mmap=use_mmap,
             use_mlock=use_mlock,
             type_k=kv_type,
-            type_v=kv_type,
+            type_v=GGML_TYPE_F16,
         )
         self._model_path = model_path
         log.info("Model loaded: %s", model_path)

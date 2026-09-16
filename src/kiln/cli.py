@@ -412,6 +412,30 @@ def train(
         raise typer.Exit(exitcodes.RUNTIME)
 
 
+def _should_auto_low_ram(model_path: str) -> bool:
+    """Return True when the GGUF model likely exceeds available RAM.
+
+    Checks the on-disk model size against current available RAM minus a 1 GiB
+    runtime floor (server + OS overhead). Missing ``/proc/meminfo`` or
+    unstatable paths are treated as safe (return False — don't auto-enable).
+    A 4 GB box with ~1.5 GiB available + a 1.7 GiB Q4_K_M model will trigger
+    this, saving a confusing ``ValueError: Failed to create llama_context``
+    at context creation time.
+    """
+    from kiln.utils.platform import available_ram_bytes
+
+    avail = available_ram_bytes()
+    if avail is None:
+        return False
+    try:
+        from pathlib import Path as PathCls
+
+        model_bytes = PathCls(model_path).stat().st_size
+    except OSError:
+        return False
+    return model_bytes > avail - (1 << 30)  # 1 GiB runtime floor
+
+
 @app.command()
 def serve(
     model: Annotated[Optional[str], typer.Option("--model", "-m")] = None,
@@ -583,6 +607,14 @@ def serve(
     use_low_ram = low_ram if low_ram is not None else (
         serve_cfg.low_ram if serve_cfg is not None else False
     )
+    if not use_low_ram and model:
+        use_low_ram = _should_auto_low_ram(model)
+        if use_low_ram:
+            console.print(
+                "[yellow]Model larger than available RAM — auto-enabling "
+                "the low-RAM profile. Pass --low-ram explicitly to confirm "
+                "or --ctx to tune the context window.[/yellow]"
+            )
     if use_low_ram:
         load_defaults = _low_ram_defaults(
             serve_cfg, cli_ctx=ctx, cli_threads=n_threads
@@ -964,6 +996,32 @@ def benchmark(
     quantization: Annotated[
         str, typer.Option("--quant", "-q", help="Quantization: none|4bit|8bit|gptq|awq")
     ] = "none",
+    ctx: Annotated[
+        int, typer.Option("--ctx", help="llama.cpp context length (0 = default).")
+    ] = 0,
+    n_threads: Annotated[
+        Optional[int], typer.Option("--n-threads", help="llama.cpp CPU threads.")
+    ] = None,
+    n_batch: Annotated[
+        int, typer.Option("--n-batch", help="llama.cpp prefill batch (0 = default).")
+    ] = 0,
+    kv_cache_quant: Annotated[
+        Optional[str],
+        typer.Option("--kv-quant", help="KV cache quant: f16 | q8_0."),
+    ] = None,
+    mmap: Annotated[
+        bool, typer.Option("--mmap/--no-mmap", help="llama.cpp weight memory mapping.")
+    ] = True,
+    mlock: Annotated[
+        bool, typer.Option("--mlock/--no-mlock", help="llama.cpp pin weights in RAM.")
+    ] = False,
+    low_ram: Annotated[
+        bool,
+        typer.Option(
+            "--low-ram",
+            help="cpu_stream: disable prefetch, single-layer residency.",
+        ),
+    ] = False,
     json_output: Annotated[
         Optional[str], typer.Option("--json", help="Write structured result to this JSON file.")
     ] = None,
@@ -988,6 +1046,9 @@ def benchmark(
         raise typer.Exit(exitcodes.USAGE)
     if max_tokens < 1:
         console.print("[red]--max-tokens must be >= 1.[/red]")
+        raise typer.Exit(exitcodes.USAGE)
+    if kv_cache_quant is not None and kv_cache_quant not in ("f16", "q8_0"):
+        console.print("[red]--kv-quant must be f16 or q8_0.[/red]")
         raise typer.Exit(exitcodes.USAGE)
 
     chosen = backend
@@ -1018,6 +1079,13 @@ def benchmark(
                 requests=requests,
                 max_tokens=max_tokens,
                 quantization=quantization,
+                n_ctx=ctx if ctx > 0 else None,
+                n_threads=n_threads,
+                n_batch=n_batch if n_batch > 0 else None,
+                use_mmap=mmap,
+                use_mlock=mlock,
+                kv_cache_quant=kv_cache_quant,
+                low_ram=low_ram,
             )
         )
     except Exception as exc:

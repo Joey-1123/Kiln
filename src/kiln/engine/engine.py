@@ -378,6 +378,13 @@ class Engine:
         must not be caught by the generic ``supports_cpu`` branch (it is an
         explicit opt-in, and its load signature takes streaming knobs).
         """
+        # Unload any previously loaded model so repeated /v1/load calls do not
+        # leak open shard handles / KV state across backends.
+        if self._backend is not None:
+            try:
+                self._backend.unload()
+            except Exception:
+                log.warning("Backend unload failed; continuing", exc_info=True)
         if self._backend_info is not None and self._backend_info.name == "cpu_stream":
             from kiln.engine.backends.cpu_stream import CPUStreamBackend
 

@@ -259,3 +259,38 @@ def release_system_memory() -> bool:
         return bool(result)
     except (OSError, AttributeError):
         return False
+
+
+def available_ram_bytes() -> int | None:
+    """Return currently available RAM in bytes, or None if unknown.
+
+    Reads ``/proc/meminfo`` ``MemAvailable`` (Linux) or ``vm_stat`` (macOS);
+    Windows returns None. Torch-free so the CLI can preflight without pulling
+    heavy deps.
+    """
+    if is_linux():
+        try:
+            with open("/proc/meminfo", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.startswith("MemAvailable:"):
+                        return int(line.split()[1]) * 1024
+        except (OSError, ValueError):
+            return None
+    elif is_macos():
+        try:
+            import subprocess
+
+            out = subprocess.run(
+                ["vm_stat"], capture_output=True, text=True, timeout=5, check=False
+            ).stdout
+            free = pages = 0
+            for line in out.splitlines():
+                key, _, val = line.partition(":")
+                if key.strip() == "Pages free":
+                    free += int(val.strip().rstrip(".").replace(" ", ""))
+                elif key.strip() == "Pages inactive":
+                    pages += int(val.strip().rstrip(".").replace(" ", ""))
+            return (free + pages) * 4096
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    return None

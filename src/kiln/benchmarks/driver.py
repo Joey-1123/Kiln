@@ -39,6 +39,28 @@ class BenchmarkResult:
     avg_tokens_per_second: float
     memory: MemoryBars
     total_seconds: float
+    load_knobs: dict | None = None
+    rss_peak_kb: int = 0
+    rss_current_kb: int = 0
+
+
+def _proc_status_kb(keys: tuple[str, ...]) -> dict[str, int]:
+    """Read VmHWM/VmRSS from /proc/self/status (Linux), 0 elsewhere."""
+    try:
+        with open("/proc/self/status", encoding="utf-8") as fh:
+            status = fh.read()
+    except OSError:
+        return {}
+    out: dict[str, int] = {}
+    for key in keys:
+        for line in status.splitlines():
+            if line.startswith(f"{key}:"):
+                try:
+                    out[key] = int(line.split()[1])
+                except (IndexError, ValueError):
+                    pass
+                break
+    return out
 
 
 def _offload_bars(engine: Engine):
@@ -58,13 +80,28 @@ def _offload_bars(engine: Engine):
     return _snapshot
 
 
-async def _load_model(engine: Engine, backend: str, model_path: str, quant: str) -> None:
+async def _load_model(
+    engine: Engine,
+    backend: str,
+    model_path: str,
+    quant: str,
+    *,
+    n_ctx: int | None = None,
+    n_threads: int | None = None,
+    n_batch: int | None = None,
+    use_mmap: bool | None = None,
+    use_mlock: bool | None = None,
+    kv_cache_quant: str | None = None,
+    low_ram: bool = False,
+) -> None:
     """Load a model into the engine backend through the serving request path.
 
     Routes a ``LoadModelRequest`` through the engine's real loop (the same
     seam ``/v1/load`` exercises) so backend selection and load are identical
-    to production. Raises RuntimeError if the backend is unavailable or the
-    model fails to load (compulsory).
+    to production. Passes any load knobs through so low-RAM profiles (smaller
+    context, q8_0 KV, smaller batch) can be benchmarked end to end. Raises
+    RuntimeError if the backend is unavailable or the model fails to load
+    (compulsory).
     """
     from kiln.engine.messages import GenerateError, LoadModelRequest, ModelLoaded
 
@@ -74,6 +111,13 @@ async def _load_model(engine: Engine, backend: str, model_path: str, quant: str)
             model_path=model_path,
             backend=backend,
             quantization=quant,
+            n_ctx=n_ctx,
+            n_threads=n_threads,
+            n_batch=n_batch,
+            use_mmap=use_mmap,
+            use_mlock=use_mlock,
+            kv_cache_quant=kv_cache_quant,
+            low_ram=low_ram,
         )
     )
     # Wait for the engine's reply to confirm success/failure.
@@ -121,6 +165,13 @@ async def run_benchmark(
     requests: int = 20,
     max_tokens: int = 128,
     quantization: str = "none",
+    n_ctx: int | None = None,
+    n_threads: int | None = None,
+    n_batch: int | None = None,
+    use_mmap: bool | None = None,
+    use_mlock: bool | None = None,
+    kv_cache_quant: str | None = None,
+    low_ram: bool = False,
 ) -> BenchmarkResult:
     """Run a compulsory serving benchmark and return the aggregated result."""
     engine_out = QueueTransport()
@@ -139,7 +190,19 @@ async def run_benchmark(
     try:
         # Load the model first, draining its own reply, *before* the response
         # listener starts consuming from the same engine→gateway transport.
-        await _load_model(engine, backend, model, quantization)
+        await _load_model(
+            engine,
+            backend,
+            model,
+            quantization,
+            n_ctx=n_ctx,
+            n_threads=n_threads,
+            n_batch=n_batch,
+            use_mmap=use_mmap,
+            use_mlock=use_mlock,
+            kv_cache_quant=kv_cache_quant,
+            low_ram=low_ram,
+        )
 
         import httpx as _httpx
 
@@ -181,6 +244,24 @@ async def run_benchmark(
         avg_ttft = first_token_total / first_count if first_count else 0.0
         avg_tokens_per_second = tokens_total / total_seconds if total_seconds else 0.0
 
+        # Capture RSS for cpu-backed runs (no GPU memory bars available).
+        proc = _proc_status_kb(("VmHWM", "VmRSS"))
+        load_knobs_dict = {}
+        if n_ctx is not None:
+            load_knobs_dict["n_ctx"] = n_ctx
+        if n_threads is not None:
+            load_knobs_dict["n_threads"] = n_threads
+        if n_batch is not None:
+            load_knobs_dict["n_batch"] = n_batch
+        if use_mmap is not None:
+            load_knobs_dict["use_mmap"] = use_mmap
+        if use_mlock is not None:
+            load_knobs_dict["use_mlock"] = use_mlock
+        if kv_cache_quant is not None:
+            load_knobs_dict["kv_cache_quant"] = kv_cache_quant
+        if low_ram:
+            load_knobs_dict["low_ram"] = True
+
         return BenchmarkResult(
             backend=backend,
             model=model,
@@ -189,6 +270,9 @@ async def run_benchmark(
             avg_tokens_per_second=avg_tokens_per_second,
             memory=memory,
             total_seconds=total_seconds,
+            load_knobs=load_knobs_dict or None,
+            rss_peak_kb=proc.get("VmHWM", 0),
+            rss_current_kb=proc.get("VmRSS", 0),
         )
     finally:
         engine.stop()
@@ -203,13 +287,15 @@ async def run_benchmark(
 
 def as_dict(result: BenchmarkResult) -> dict:
     """Serialize a benchmark result to a plain dict (for JSON output)."""
-    return {
+    d = {
         "backend": result.backend,
         "model": result.model,
         "requests": result.requests,
         "avg_ttft_s": result.avg_ttft,
         "avg_tokens_per_second": result.avg_tokens_per_second,
         "total_seconds": result.total_seconds,
+        "rss_peak_kb": result.rss_peak_kb,
+        "rss_current_kb": result.rss_current_kb,
         "memory": {
             "gpu_used_bytes": result.memory.gpu_used_bytes,
             "gpu_capacity_bytes": result.memory.gpu_capacity_bytes,
@@ -218,3 +304,6 @@ def as_dict(result: BenchmarkResult) -> dict:
             "phase": result.memory.phase,
         },
     }
+    if result.load_knobs:
+        d["load_knobs"] = result.load_knobs
+    return d

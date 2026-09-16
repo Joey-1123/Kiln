@@ -93,6 +93,42 @@ class TestCPUStreamDispatch:
         assert calls[0]["kwargs"]["tier"] == "disk"  # low_ram -> disk tier
 
     @pytest.mark.asyncio
+    async def test_reload_calls_unload_on_previous_backend(
+        self, cpu_stream_registered, engine, monkeypatch
+    ):
+        """Repeated loads must unload the prior backend to avoid handle leaks."""
+        import kiln.engine.backends.cpu_stream as cpu_stream_mod
+
+        unloaded: list[str] = []
+        instances: list[object] = []
+
+        class _StubBackend:
+            def __init__(self, tag):
+                self.tag = tag
+                instances.append(self)
+
+            def load_model(self, model_path, **kwargs):
+                pass
+
+            def unload(self):
+                unloaded.append(self.tag)
+
+        monkeypatch.setattr(
+            cpu_stream_mod, "CPUStreamBackend", lambda: _StubBackend(len(instances))
+        )
+
+        engine._backend_info = select_backend(prefer="cpu_stream")
+        engine._load_backend(LoadModelRequest(
+            request_id="l1", model_path="/tmp/a", backend="cpu_stream",
+        ))
+        engine._load_backend(LoadModelRequest(
+            request_id="l2", model_path="/tmp/b", backend="cpu_stream",
+        ))
+
+        assert len(instances) == 2
+        assert unloaded == [0]  # first backend unloaded before second load
+
+    @pytest.mark.asyncio
     async def test_dispatch_non_low_ram_keeps_prefetch(
         self, cpu_stream_registered, engine, monkeypatch
     ):

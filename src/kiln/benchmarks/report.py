@@ -25,6 +25,16 @@ def print_report(result: BenchmarkResult, console: Console | None = None) -> Non
     table.add_row("Avg tokens/s", f"{result.avg_tokens_per_second:.2f}")
     table.add_row("Wall time (s)", f"{result.total_seconds:.2f}")
 
+    if result.load_knobs:
+        table.add_section()
+        for k, v in result.load_knobs.items():
+            table.add_row(k, str(v))
+
+    if result.rss_peak_kb:
+        table.add_section()
+        table.add_row("RSS peak", f"{result.rss_peak_kb / 1024:.0f} MiB")
+        table.add_row("RSS current", f"{result.rss_current_kb / 1024:.0f} MiB")
+
     mem = result.memory
     if mem.gpu_capacity_bytes or mem.registered_experts:
         table.add_section()
