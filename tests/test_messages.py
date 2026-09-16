@@ -47,6 +47,28 @@ class TestSerialize:
         assert restored.temperature == 0.5
         assert restored.stream is True
 
+    def test_roundtrip_generate_request_nested_dataclasses(self):
+        """Nested ChatMessage/ToolDefinition must rehydrate via ZMQ wire form."""
+        msg = GenerateRequest(
+            request_id="abc-123",
+            model="test-model",
+            messages=(
+                ChatMessage(role="system", content="be brief"),
+                ChatMessage(role="user", content="hello"),
+            ),
+            tools=(ToolDefinition(type="function", function={"name": "f"}),),
+            stop=("<|end|>",),
+        )
+        restored = deserialize(serialize(msg))
+        assert isinstance(restored, GenerateRequest)
+        assert isinstance(restored.messages, tuple)
+        assert all(isinstance(m, ChatMessage) for m in restored.messages)
+        assert restored.messages[0].role == "system"
+        assert restored.messages[1].content == "hello"
+        assert all(isinstance(t, ToolDefinition) for t in restored.tools)
+        assert restored.tools[0].function == {"name": "f"}
+        assert restored.stop == ("<|end|>",)
+
     def test_roundtrip_token_delta(self):
         """TokenDelta should survive roundtrip."""
         msg = TokenDelta(request_id="x", token="hello", finish_reason=None)

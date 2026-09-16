@@ -180,3 +180,50 @@ class TestGpuDiscoveryParsers:
 
     def test_parse_rocm_smi_empty(self):
         assert platform.parse_rocm_smi_json("") == []
+
+
+class TestIsRotationalDisk:
+    def test_non_linux_returns_none(self, monkeypatch):
+        monkeypatch.setattr(platform, "is_linux", lambda: False)
+        assert platform.is_rotational_disk("/some/path") is None
+
+    def test_findmnt_silent_failure_returns_none(self, monkeypatch):
+        import subprocess
+
+        monkeypatch.setattr(platform, "is_linux", lambda: True)
+        fake = subprocess.CompletedProcess([], 2, stdout="", stderr="mount error")
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: fake)
+        assert platform.is_rotational_disk("/no/such/file") is None
+
+    def test_rotational_flag_read(self, monkeypatch):
+        import subprocess
+
+        monkeypatch.setattr(platform, "is_linux", lambda: True)
+
+        def fake_findmnt(args, *a, **k):
+            target = args[args.index("--target") + 1]
+            dev = "sda" if "hdd" in target else "sdb"
+            return subprocess.CompletedProcess(args, 0, stdout=f"/dev/{dev}\n", stderr="")
+
+        monkeypatch.setattr(subprocess, "run", fake_findmnt)
+        monkeypatch.setattr(platform, "_rotational_flag", lambda dev: dev == "sda")
+        assert platform.is_rotational_disk("/mnt/hdd/model.gguf") is True
+        assert platform.is_rotational_disk("/mnt/ssd/model.gguf") is False
+
+    def test_loop_device_returns_none(self, monkeypatch):
+        import subprocess
+
+        monkeypatch.setattr(platform, "is_linux", lambda: True)
+        fake = subprocess.CompletedProcess([], 0, stdout="/dev/loop3\n", stderr="")
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: fake)
+        assert platform.is_rotational_disk("/snap/pkg/file") is None
+
+
+class TestReleaseSystemMemory:
+    def test_non_linux_noop(self, monkeypatch):
+        monkeypatch.setattr(platform, "is_linux", lambda: False)
+        assert platform.release_system_memory() is False
+
+    def test_returns_bool_linux(self, monkeypatch):
+        monkeypatch.setattr(platform, "is_linux", lambda: True)
+        assert isinstance(platform.release_system_memory(), bool)
