@@ -214,9 +214,11 @@ def test_benchmark_command_rejects_bad_kv_quant(tmp_path):
     assert "f16 or q8_0" in result.output
 
 
-def test_should_auto_low_ram_true_when_model_exceeds_available(tmp_path):
+def test_should_auto_low_ram_true_when_model_exceeds_available(tmp_path, monkeypatch):
+    import kiln.utils.platform as platform_mod
     from kiln.cli import _should_auto_low_ram
 
+    monkeypatch.setattr(platform_mod, "available_ram_bytes", lambda: 2 << 30)  # 2 GiB free
     model_file = tmp_path / "big.gguf"
     # Write a file that is 100 GiB (metadata only — stat reports the size)
     import os
@@ -226,12 +228,40 @@ def test_should_auto_low_ram_true_when_model_exceeds_available(tmp_path):
     assert _should_auto_low_ram(str(model_file)) is True
 
 
-def test_should_auto_low_ram_false_when_enough_ram(tmp_path):
+def test_should_auto_low_ram_false_when_enough_ram(tmp_path, monkeypatch):
+    import kiln.utils.platform as platform_mod
     from kiln.cli import _should_auto_low_ram
 
+    monkeypatch.setattr(platform_mod, "available_ram_bytes", lambda: 8 << 30)  # 8 GiB free
     model_file = tmp_path / "small.gguf"
     model_file.write_bytes(b"x" * 1024)
     assert _should_auto_low_ram(str(model_file)) is False
+
+
+def test_should_auto_low_ram_false_when_not_enough_to_fit_runtime_floor(monkeypatch, tmp_path):
+    """Model smaller than free RAM minus the 1 GiB runtime floor -> low_ram."""
+    import kiln.utils.platform as platform_mod
+    from kiln.cli import _should_auto_low_ram
+
+    # 1.5 GiB free, 1.0 GiB floor -> a 1 GiB model exceeds the 0.5 GiB budget.
+    monkeypatch.setattr(platform_mod, "available_ram_bytes", lambda: int(1.5 * (1 << 30)))
+    model_file = tmp_path / "giant.gguf"
+    import os
+    fd = os.open(str(model_file), os.O_WRONLY | os.O_CREAT)
+    os.truncate(fd, 1 << 30)
+    os.close(fd)
+    assert _should_auto_low_ram(str(model_file)) is True
+
+
+def test_should_auto_low_ram_false_when_even_floor_exceeds_free(monkeypatch, tmp_path):
+    """Free RAM below the 1 GiB floor auto-enables low_ram for ANY model."""
+    import kiln.utils.platform as platform_mod
+    from kiln.cli import _should_auto_low_ram
+
+    monkeypatch.setattr(platform_mod, "available_ram_bytes", lambda: 512 << 20)  # 0.5 GiB
+    model_file = tmp_path / "tiny.gguf"
+    model_file.write_bytes(b"x" * 1024)
+    assert _should_auto_low_ram(str(model_file)) is True
 
 
 def test_should_auto_low_ram_false_when_missing(tmp_path):

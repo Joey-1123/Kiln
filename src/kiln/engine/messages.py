@@ -127,6 +127,11 @@ class LoadModelRequest:
     use_mlock: bool | None = None  # llama.cpp pin weights in RAM
     kv_cache_quant: str | None = None  # "f16" | "q8_0" (type_k/type_v)
     low_ram: bool = False  # cpu_stream: disable prefetch, single-layer residency
+    tier: str | None = None  # cpu_stream: "ram" | "disk" (default by low_ram)
+    prefetch_depth: int | None = None  # cpu_stream: lookahead layers (0 = off)
+    buffers: int | None = None  # cpu_stream: resident layer buffer count
+    dtype: str | None = None  # cpu_stream: resident weight precision (default bfloat16)
+    quant: str | None = None  # cpu_stream: "none" | "nf4" shard quantization
 
 
 @dataclass(frozen=True)

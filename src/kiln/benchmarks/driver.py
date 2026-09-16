@@ -93,6 +93,9 @@ async def _load_model(
     use_mlock: bool | None = None,
     kv_cache_quant: str | None = None,
     low_ram: bool = False,
+    tier: str | None = None,
+    prefetch_depth: int | None = None,
+    buffers: int | None = None,
 ) -> None:
     """Load a model into the engine backend through the serving request path.
 
@@ -118,6 +121,9 @@ async def _load_model(
             use_mlock=use_mlock,
             kv_cache_quant=kv_cache_quant,
             low_ram=low_ram,
+            tier=tier,
+            prefetch_depth=prefetch_depth,
+            buffers=buffers,
         )
     )
     # Wait for the engine's reply to confirm success/failure.
@@ -172,6 +178,9 @@ async def run_benchmark(
     use_mlock: bool | None = None,
     kv_cache_quant: str | None = None,
     low_ram: bool = False,
+    tier: str | None = None,
+    prefetch_depth: int | None = None,
+    buffers: int | None = None,
 ) -> BenchmarkResult:
     """Run a compulsory serving benchmark and return the aggregated result."""
     engine_out = QueueTransport()
@@ -202,6 +211,9 @@ async def run_benchmark(
             use_mlock=use_mlock,
             kv_cache_quant=kv_cache_quant,
             low_ram=low_ram,
+            tier=tier,
+            prefetch_depth=prefetch_depth,
+            buffers=buffers,
         )
 
         import httpx as _httpx

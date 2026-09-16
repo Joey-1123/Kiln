@@ -392,8 +392,13 @@ class Engine:
             b.load_model(
                 req.model_path,
                 n_ctx=req.n_ctx or 2048,
-                tier="disk" if req.low_ram else "ram",
-                prefetch_depth=1 if not req.low_ram else 0,
+                tier=req.tier or ("disk" if req.low_ram else "ram"),
+                prefetch_depth=req.prefetch_depth
+                if req.prefetch_depth is not None
+                else (0 if req.low_ram else 1),
+                buffers=req.buffers,
+                dtype=req.dtype or "bfloat16",
+                quant=req.quant or "none",
             )
             self._backend = b
         elif self._backend_info is not None and self._backend_info.supports_gpu:

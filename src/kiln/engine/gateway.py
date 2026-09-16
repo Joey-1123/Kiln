@@ -346,6 +346,11 @@ def create_gateway(
                 use_mlock=_load_knob(body, "use_mlock", defaults.use_mlock),
                 kv_cache_quant=_load_knob(body, "kv_cache_quant", defaults.kv_cache_quant),
                 low_ram=bool(_load_knob(body, "low_ram", defaults.low_ram)),
+                tier=_load_knob(body, "tier", defaults.tier),
+                prefetch_depth=_load_knob(body, "prefetch_depth", defaults.prefetch_depth),
+                buffers=_load_knob(body, "buffers", defaults.buffers),
+                dtype=_load_knob(body, "dtype", defaults.dtype),
+                quant=_load_knob(body, "quant", defaults.quant),
             ))
             resp = await asyncio.wait_for(fut, timeout=300.0)
             if isinstance(resp, GenerateError):

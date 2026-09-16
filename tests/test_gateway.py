@@ -485,6 +485,43 @@ class TestRoundTrip:
         assert req.backend == "cpu_stream"
         assert req.low_ram is True
 
+    async def test_load_passes_stream_knobs_through(self):
+        """tier/prefetch_depth/buffers must flow through /v1/load."""
+        captured: list[LoadModelRequest] = []
+
+        async def _go():
+            async def handler(msg):
+                if isinstance(msg, LoadModelRequest):
+                    captured.append(msg)
+                    return ModelLoaded(
+                        request_id=msg.request_id,
+                        model_path=msg.model_path,
+                        backend="cpu_stream",
+                    )
+                return None
+
+            gen = self._run(QueueTransport(maxsize=4), QueueTransport(maxsize=4), handler)
+            async for client, app in gen:
+                r = await client.post(
+                    "/v1/load",
+                    json={
+                        "model_path": "/tmp/model",
+                        "quantization": "none",
+                        "backend": "cpu_stream",
+                        "tier": "disk",
+                        "prefetch_depth": 3,
+                        "buffers": 4,
+                    },
+                )
+                assert r.status_code == 200
+                return r
+
+        await asyncio.wait_for(_go(), timeout=10)
+        req = captured[0]
+        assert req.tier == "disk"
+        assert req.prefetch_depth == 3
+        assert req.buffers == 4
+
 
     async def test_load_defaults_fill_missing_knobs(self):
         captured: list[LoadModelRequest] = []

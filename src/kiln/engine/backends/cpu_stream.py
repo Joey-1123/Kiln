@@ -19,13 +19,18 @@ from kiln.engine.backends import BackendInfo, register_backend
 
 log = logging.getLogger(__name__)
 
+# Nucleus sampling prefilter: sort/scan only the top-k logits instead of the
+# full vocab (~128k for Qwen3), a big win on the CPU decode hot path. The
+# unselected tail contributes negligible probability mass for sane top-p.
+_TOP_K_PREFILTER = 4096
+
 _INFO = BackendInfo(
     name="cpu_stream",
     supports_gpu=False,
     supports_cpu=False,      # explicit opt-in only; NOT the default CPU path
     supports_streaming=True,
     supports_tools=False,    # JSON tool protocol not yet wired
-    supports_nf4=False,
+    supports_nf4=True,
     supports_gptq=False,
     supports_gguf=False,
     supports_continuous_batching=False,
@@ -85,31 +90,52 @@ class CPUStreamBackend:
         tier: str = "ram",
         prefetch_depth: int = 1,
         kv_cache_quant: str | None = None,
+        buffers: int | None = None,
+        dtype: str = "bfloat16",
+        quant: str = "none",
         **_kwargs: Any,
     ) -> None:
         """Load an HF checkpoint via layer streaming on CPU.
 
         ``model_path`` must be a local transformers checkpoint directory
         (containing config.json and safetensors).  ``tier`` is forwarded to
-        ``install_streaming`` (``"ram"`` or ``"disk"``).
+        ``install_streaming`` (``"ram"`` or ``"disk"``). ``dtype`` selects the
+        resident weight precision (``bfloat16`` halves the fp32 footprint —
+        the default for low-RAM; use ``float32`` for exact parity with the
+        source checkpoint). ``quant`` accepts ``"none"`` or ``"nf4"``.
         """
 
         from transformers import AutoConfig, AutoTokenizer
 
         from kiln.fish.utils.layer_shard import (
+            QUANT_NF4,
             QUANT_NONE,
+            SUPPORTED_STREAM_QUANTS,
             resolve_shard_dir,
             shard_checkpoint,
         )
         from kiln.fish.utils.layer_stream import (
             SUPPORTED_STREAM_ARCHS,
+            SUPPORTED_STREAM_DTYPES,
             stream_arch_of,
         )
         from kiln.fish.utils.layer_stream_runtime import (
             build_meta_skeleton,
             install_streaming,
             materialize_extras,
+            quantised_layer_suffixes,
         )
+
+        if dtype not in SUPPORTED_STREAM_DTYPES:
+            raise ValueError(
+                f"unsupported dtype {dtype!r} for cpu_stream; supported: "
+                f"{', '.join(SUPPORTED_STREAM_DTYPES)}"
+            )
+        if quant not in SUPPORTED_STREAM_QUANTS:
+            raise ValueError(
+                f"unsupported quant {quant!r} for cpu_stream; supported: "
+                f"{', '.join(SUPPORTED_STREAM_QUANTS)}"
+            )
 
         if not os.path.isfile(os.path.join(model_path, "config.json")):
             raise FileNotFoundError(
@@ -125,6 +151,15 @@ class CPUStreamBackend:
                 f"Supported: {', '.join(SUPPORTED_STREAM_ARCHS)}"
             )
 
+        quant = QUANT_NF4 if quant == "nf4" else QUANT_NONE
+        quant_suffixes: tuple[str, ...] = ()
+        if quant == QUANT_NF4:
+            probe = build_meta_skeleton(
+                model_path, dtype=dtype, quant=quant, trust_remote_code=False
+            )
+            quant_suffixes = tuple(quantised_layer_suffixes(probe))
+            del probe
+
         shard_dir = resolve_shard_dir(
             model_path,
             cache_dir=os.path.join(os.path.dirname(model_path), "_shards"),
@@ -133,33 +168,36 @@ class CPUStreamBackend:
         index = shard_checkpoint(
             model_path,
             shard_dir,
-            dtype="float32",
+            dtype=dtype,
             arch=arch,
-            quant=QUANT_NONE,
-            quant_suffixes=(),
+            quant=quant,
+            quant_suffixes=quant_suffixes,
             double_quant=True,
             quant_device="cpu",
             force=False,
             notify=log.info,
         )
 
-        log.info("cpu_stream: building meta skeleton (arch=%s, dtype=float32)", arch)
+        log.info(
+            "cpu_stream: building meta skeleton (arch=%s, dtype=%s, quant=%s)",
+            arch, dtype, quant,
+        )
         model = build_meta_skeleton(
-            model_path, dtype="float32", quant=QUANT_NONE, trust_remote_code=False
+            model_path, dtype=dtype, quant=quant, trust_remote_code=False
         )
 
         log.info("cpu_stream: materializing extras + installing streaming (tier=%s)", tier)
-        materialize_extras(model, shard_dir, index, device="cpu", dtype="float32")
+        extras = materialize_extras(model, shard_dir, index, device="cpu", dtype=dtype)
         stream = install_streaming(
             model,
             shard_dir=shard_dir,
             index=index,
-            buffers=2,
+            buffers=buffers or 2,
             pin=False,
             require_pin=False,
             device="cpu",
             console=None,
-            codes=None,
+            codes=extras.codes or None,
             tier=tier,
             prefetch_depth=prefetch_depth,
         )
@@ -207,6 +245,12 @@ class CPUStreamBackend:
         generated: list[int] = []
         start = time.time()
 
+        # Stop-string check is O(len(decoded)) per call, so only decode once
+        # the generated text is long enough to possibly contain the shortest
+        # stop string. sample_buffer holds tokens for streaming; stop-check
+        # and generation-shaping use decode of the full list.
+        min_stop_len = min((len(s) for s in stop), default=1)
+
         with torch.no_grad():
             for i in range(max_tokens):
                 out = self._session(input_ids, past_key_values=cache, use_cache=True)
@@ -223,9 +267,15 @@ class CPUStreamBackend:
                 input_ids = next_id  # already (1, 1)
                 cache = out.past_key_values
 
-                text_so_far = self._tokenizer.decode(generated)
-                if any(s in text_so_far for s in stop):
+                text_so_far = ""
+                if tok == self._tokenizer.eos_token_id:
                     break
+                # Decode for the stop check only when the text is long enough
+                # to contain the shortest stop string.
+                if stop and len(generated) >= min_stop_len:
+                    text_so_far = self._tokenizer.decode(generated)
+                    if any(s in text_so_far for s in stop):
+                        break
 
                 if (i + 1) % 64 == 0:
                     from kiln.utils.platform import release_system_memory
@@ -261,6 +311,10 @@ class CPUStreamBackend:
 
         cache = None
         generated: list[int] = []
+        # Only decode the whole context for a stop-string check once it is
+        # long enough to possibly contain the shortest stop string; the
+        # per-token delta decode below is the streamed output itself.
+        min_stop_len = min((len(s) for s in stop), default=1)
 
         with torch.no_grad():
             for i in range(max_tokens):
@@ -279,13 +333,14 @@ class CPUStreamBackend:
                 cache = out.past_key_values
 
                 finish_reason = None
-                text_so_far = self._tokenizer.decode(generated)
-                if any(s in text_so_far for s in stop):
+                if tok == self._tokenizer.eos_token_id:
                     finish_reason = "stop"
-                elif i + 1 >= max_tokens:
+                elif stop and len(generated) >= min_stop_len:
+                    text_so_far = self._tokenizer.decode(generated)
+                    if any(s in text_so_far for s in stop):
+                        finish_reason = "stop"
+                if finish_reason is None and i + 1 >= max_tokens:
                     finish_reason = "length"
-                elif tok == self._tokenizer.eos_token_id:
-                    finish_reason = "stop"
 
                 yield self._tokenizer.decode([tok]), finish_reason
                 if finish_reason:
@@ -306,14 +361,27 @@ class CPUStreamBackend:
 
     @staticmethod
     def _top_p_sample(probs: Any, top_p: float) -> Any:
-        """Top-p (nucleus) sampling, temperature already applied."""
+        """Top-p (nucleus) sampling, temperature already applied.
+
+        Prefilters to the top ``_TOP_K_PREFILTER`` logits before sorting so the
+        full-vocab (32k-128k) sort only ever touches ~k elements. The nucleus
+        cutoff is computed on the truncated distribution; the unselected tail
+        has negligible mass for reasonable temperature/top-p and this matches
+        llama.cpp's in-practice nucleus behaviour far more cheaply.
+        """
         import torch
 
-        sorted_probs, sorted_ids = torch.sort(probs, descending=True)
+        top_k = min(_TOP_K_PREFILTER, probs.shape[-1])
+        top_probs, top_ids = torch.topk(probs, top_k, dim=-1)
+        sorted_probs, sort_idx = torch.sort(top_probs, descending=True)
+        sorted_ids = top_ids.gather(-1, sort_idx)
         cumulative = torch.cumsum(sorted_probs, dim=-1)
         cutoff = cumulative[:, -1:] * top_p
         mask = cumulative - sorted_probs[:, :1] < cutoff
         filtered = sorted_probs * mask.float()
+        if filtered.sum(dim=-1, keepdim=True).item() <= 0.0:
+            # Empty nucleus (top_p below the top-1 mass): fall back to argmax.
+            return sorted_ids[:, :1]
         filtered = filtered / filtered.sum(dim=-1, keepdim=True)
         idx = torch.multinomial(filtered, 1)
         return sorted_ids.gather(-1, idx)

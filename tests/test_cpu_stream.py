@@ -41,6 +41,7 @@ class TestCPUSteamSelection:
         assert info.requires_torch is True
         assert info.supports_gguf is False
         assert info.supports_gpu is False
+        assert info.supports_nf4 is True
         assert info.supports_cpu is False  # opt-in only, never auto
 
     def test_auto_never_selects_cpu_stream(self, cpu_stream_registered):
@@ -91,6 +92,43 @@ class TestCPUStreamDispatch:
         assert calls[0]["kwargs"]["n_ctx"] == 1024
         assert calls[0]["kwargs"]["prefetch_depth"] == 0  # low_ram -> zero-prefetch
         assert calls[0]["kwargs"]["tier"] == "disk"  # low_ram -> disk tier
+
+    @pytest.mark.asyncio
+    async def test_dispatch_explicit_stream_knobs(
+        self, cpu_stream_registered, engine, monkeypatch
+    ):
+        """Explicit tier/prefetch_depth/buffers override the low_ram default."""
+        import kiln.engine.backends.cpu_stream as cpu_stream_mod
+
+        calls: list[dict] = []
+
+        class _StubBackend:
+            def __init__(self):
+                pass
+
+            def load_model(self, model_path, **kwargs):
+                calls.append(kwargs)
+
+            def unload(self):
+                pass
+
+        monkeypatch.setattr(cpu_stream_mod, "CPUStreamBackend", _StubBackend)
+
+        req = LoadModelRequest(
+            request_id="l3",
+            model_path="/tmp/ckpt",
+            backend="cpu_stream",
+            low_ram=True,  # would force disk/0, but explicit knobs win
+            tier="ram",
+            prefetch_depth=3,
+            buffers=4,
+        )
+        engine._backend_info = select_backend(prefer="cpu_stream")
+        engine._load_backend(req)
+
+        assert calls and calls[0]["tier"] == "ram"
+        assert calls[0]["prefetch_depth"] == 3
+        assert calls[0]["buffers"] == 4
 
     @pytest.mark.asyncio
     async def test_reload_calls_unload_on_previous_backend(
@@ -156,3 +194,41 @@ class TestCPUStreamDispatch:
 
         assert calls and calls[0]["prefetch_depth"] == 1
         assert calls[0]["tier"] == "ram"  # default -> ram tier
+
+    @pytest.mark.asyncio
+    async def test_dispatch_defaults_to_bf16(self, cpu_stream_registered, engine, monkeypatch):
+        """Default dtype is bfloat16, not the old float32."""
+        import kiln.engine.backends.cpu_stream as cpu_stream_mod
+
+        calls: list[dict] = []
+
+        class _StubBackend:
+            def __init__(self):
+                pass
+
+            def load_model(self, model_path, **kwargs):
+                calls.append(kwargs)
+
+            def unload(self):
+                pass
+
+        monkeypatch.setattr(cpu_stream_mod, "CPUStreamBackend", _StubBackend)
+
+        engine._backend_info = select_backend(prefer="cpu_stream")
+        engine._load_backend(LoadModelRequest(
+            request_id="l4", model_path="/tmp/ckpt", backend="cpu_stream",
+        ))
+
+        assert calls and calls[0]["dtype"] == "bfloat16"
+        assert calls[0]["quant"] == "none"
+
+    def test_load_rejects_bad_dtype_and_quant(self, cpu_stream_registered):
+        """Unsupported dtype/quant must fail fast before any torch import work."""
+        from kiln.engine.backends.cpu_stream import CPUStreamBackend
+
+        b = CPUStreamBackend()
+
+        with pytest.raises(ValueError, match="dtype"):
+            b.load_model("/tmp/does-not-exist", dtype="bogus")
+        with pytest.raises(ValueError, match="quant"):
+            b.load_model("/tmp/does-not-exist", quant="q8_0")
