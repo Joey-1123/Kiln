@@ -2,7 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+from pathlib import Path
+
 from kiln.mcp_server import _json_text, _text, build_server
+
+
+def _invoke(server, tool_name: str, arguments: dict) -> str:
+    """Synchronously invoke an MCP tool handler and return its text payload."""
+    async def _run() -> str:
+        result = await server.call_tool(tool_name, arguments)
+        parts = getattr(result, "content", result)
+        return "\n".join(p.text for p in parts)
+    return asyncio.run(_run())
+
+
+def _write_dataset(tmp_path: Path) -> Path:
+    row = {
+        "messages": [
+            {"role": "user", "content": "q"},
+            {"role": "assistant", "content": "a"},
+        ]
+    }
+    p = tmp_path / "d.jsonl"
+    p.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    return p
 
 
 class TestHelpers:
@@ -58,3 +83,32 @@ class TestToolImports:
     def test_data_stats_import(self) -> None:
         from kiln.data.stats import inspect_file
         assert callable(inspect_file)
+
+
+class TestToolInvocations:
+    """Prove the tool handlers actually run (regression for the lint/stats crashes)."""
+
+    def test_data_lint_runs(self, tmp_path) -> None:
+        server = build_server()
+        out = _invoke(server, "kiln_data_lint", {"path": str(_write_dataset(tmp_path))})
+        data = json.loads(out)
+        assert data["format"] == "chatml"
+        assert data["count"] == 0
+        assert data["issues"] == []
+
+    def test_data_stats_runs(self, tmp_path) -> None:
+        server = build_server()
+        out = _invoke(server, "kiln_data_stats", {"path": str(_write_dataset(tmp_path))})
+        data = json.loads(out)
+        assert data["rows"] == 1
+        assert data["format"] == "chatml"
+        assert data["est_tokens_total"] >= 0
+
+    def test_data_lint_reports_issues(self, tmp_path) -> None:
+        row = {"messages": [{"role": "user", "content": "q"}]}
+        p = tmp_path / "bad.jsonl"
+        p.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        out = _invoke(build_server(), "kiln_data_lint", {"path": str(p)})
+        data = json.loads(out)
+        assert data["count"] >= 1
+        assert any(i["rule"] == "no-loss-target" for i in data["issues"])

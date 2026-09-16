@@ -116,9 +116,10 @@ def build_server() -> MCPServer:
         """MCP tool — lint a training-data file."""
         from kiln.data.lint import lint_file
 
-        issues = lint_file(path)
+        issues, fmt = lint_file(path)
         return _json_text({
             "path": path,
+            "format": fmt.value if fmt else None,
             "issues": [
                 {"line": i.line, "rule": i.rule, "message": i.message}
                 for i in issues
@@ -135,10 +136,20 @@ def build_server() -> MCPServer:
         path: str,
     ) -> list[TextContent]:
         """MCP tool — compute dataset statistics."""
-        from kiln.data.stats import compute_stats
+        from kiln.data.stats import inspect_file
 
-        stats = compute_stats(path)
-        return _json_text(stats)
+        stats = inspect_file(path)
+        return _json_text({
+            "path": path,
+            "rows": stats.rows,
+            "format": stats.format.value if stats.format else None,
+            "unrecognized": stats.unrecognized,
+            "duplicates": stats.duplicates,
+            "output_chars_min": stats.output_chars_min,
+            "output_chars_median": stats.output_chars_median,
+            "output_chars_max": stats.output_chars_max,
+            "est_tokens_total": stats.est_tokens_total,
+        })
 
     return server
 
