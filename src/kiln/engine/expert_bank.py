@@ -155,7 +155,7 @@ class ExpertBank:
 
         Elastic VRAM rebalance: frees GPU headroom before a new allocation so the
         scheduler can avoid OOM instead of failing. Decode-phase only (the same
-        trimming guard as colibri #292 — moving experts mid-prefill corrupts
+        trimming guard (prefill corruption hazard — moving experts mid-prefill corrupts
         in-flight kernels). Returns the number of experts evicted.
         """
         if not 0.0 <= keep_fraction <= 1.0:

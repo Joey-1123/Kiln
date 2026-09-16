@@ -264,7 +264,7 @@ class SafetensorsLayerSource:
     """A disk weight source streaming one layer per ``*.safetensors`` shard.
 
     Expects a directory of ``layer_000.safetensors`` … ``layer_NNN.safetensors``
-    shards (Soup-style), each holding that layer's tensors. Tensors are loaded
+    shards (layer-sliced), each holding that layer's tensors. Tensors are loaded
     one layer at a time on demand; safetensors is a lazy/optional import so the
     module stays light on the CLI import path.
     """
@@ -313,7 +313,7 @@ class SafetensorsLayerSource:
         if ext in (".bin", ".pt"):
             import torch  # lazy
 
-            return dict(torch.load(path, map_location="cpu", weights_only=False))
+            return dict(torch.load(path, map_location="cpu", weights_only=True))
         raise ValueError(f"unsupported layer shard extension: {ext}")
 
 

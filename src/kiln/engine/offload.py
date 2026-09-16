@@ -117,7 +117,7 @@ class OffloadCoordinator:
 
         Delegates to the expert bank (evicts resident expert weights back to CPU
         until ``gpu_used <= capacity * keep_fraction``) and the LFRU prefix tier.
-        Expert eviction is decode-phase only (colibri #292 guard); the tier is
+        Expert eviction is decode-phase only (prefill corruption guard); the tier is
         trimmed regardless. Returns total entries evicted.
         """
         if not 0.0 <= keep_fraction <= 1.0:
