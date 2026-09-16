@@ -26,6 +26,19 @@ async def _get(app, path, **kw):
         return await c.get(path, **kw)
 
 
+async def _stream_lines(app, payload: dict) -> list[str]:
+    """POST /v1/chat/completions streaming and collect data: lines."""
+    out: list[str] = []
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        async with c.stream(
+            "POST", "/v1/chat/completions", json=payload
+        ) as r:
+            async for line in r.aiter_lines():
+                if line.startswith("data: "):
+                    out.append(line)
+            return out
+
+
 class TestModelsEndpoint:
     async def test_list_models(self):
         t = QueueTransport(maxsize=4)
@@ -89,6 +102,8 @@ class TestAuthMiddleware:
             assert (await c.get("/v1/models")).status_code == 401
             r = await c.get("/v1/models", headers={"X-API-Token": "secret"})
             assert r.status_code == 200
+            r = await c.get("/v1/models", headers={"X-API-Token": "wrong"})
+            assert r.status_code == 401
 
     async def test_health_skips_auth(self):
         t = QueueTransport(maxsize=4)
@@ -106,6 +121,79 @@ class TestSSEFormat:
     def test_with_event(self):
         out = _sse_format({}, event="ping")
         assert "event: ping" in out
+
+
+class TestStreamingEndToEnd:
+    """Whole-path streaming: >256 tokens + terminal must survive the queue."""
+
+    async def test_long_stream_loses_no_tokens(self):
+        n_tokens = 300  # exceeds the old bounded queue size of 256
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(transport=req_t, response_transport=resp_t, model_name="m")
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, GenerateRequest):
+                    for i in range(n_tokens):
+                        await resp_t.put(TokenDelta(
+                            request_id=msg.request_id, token=f"tok{i}"
+                        ))
+                    await resp_t.put(GenerateComplete(
+                        request_id=msg.request_id, text="", finish_reason="stop"
+                    ))
+
+        task = asyncio.create_task(engine())
+        from kiln.engine.gateway import _response_loop
+
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            payload = {
+                "messages": [{"role": "user", "content": "hi"}],
+                "stream": True,
+                "max_tokens": n_tokens,
+            }
+            lines = await asyncio.wait_for(_stream_lines(app, payload), timeout=15)
+        finally:
+            task.cancel()
+            listener.cancel()
+
+        chunks = [
+            line for line in lines
+            if '"delta"' in line and '"content"' in line
+        ]
+        assert len(chunks) == n_tokens, f"dropped tokens: got {len(chunks)}/{n_tokens}"
+        assert any("data: [DONE]" == line for line in lines)
+
+    async def test_stream_cleans_up_response_queue(self):
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(transport=req_t, response_transport=resp_t, model_name="m")
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, GenerateRequest):
+                    await resp_t.put(TokenDelta(request_id=msg.request_id, token="a"))
+                    await resp_t.put(GenerateComplete(
+                        request_id=msg.request_id, text="", finish_reason="stop"
+                    ))
+
+        task = asyncio.create_task(engine())
+        from kiln.engine.gateway import _response_loop
+
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            payload = {
+                "messages": [{"role": "user", "content": "hi"}],
+                "stream": True,
+            }
+            await asyncio.wait_for(_stream_lines(app, payload), timeout=10)
+        finally:
+            task.cancel()
+            listener.cancel()
+        assert app.state._response_queues == {}
 
 
 class TestRouteResponse:
@@ -320,7 +408,139 @@ class TestRoundTrip:
         r = await asyncio.wait_for(_go(), timeout=10)
         assert r is not None
 
-    async def test_streaming_unaffected_by_health_routing(self):
+    async def test_load_passes_cpu_knobs_through(self):
+        captured: list[LoadModelRequest] = []
+
+        async def _go():
+            async def handler(msg):
+                if isinstance(msg, LoadModelRequest):
+                    captured.append(msg)
+                    return ModelLoaded(
+                        request_id=msg.request_id,
+                        model_path=msg.model_path,
+                        backend="cpu",
+                    )
+                return None
+
+            gen = self._run(QueueTransport(maxsize=4), QueueTransport(maxsize=4), handler)
+            async for client, app in gen:
+                r = await client.post(
+                    "/v1/load",
+                    json={
+                        "model_path": "/tmp/m.gguf",
+                        "quantization": "none",
+                        "n_ctx": 1024,
+                        "n_threads": 4,
+                        "n_batch": 128,
+                        "use_mmap": True,
+                        "use_mlock": False,
+                        "kv_cache_quant": "q8_0",
+                    },
+                )
+                assert r.status_code == 200
+                return r
+
+        await asyncio.wait_for(_go(), timeout=10)
+        assert len(captured) == 1
+        req = captured[0]
+        assert req.model_path == "/tmp/m.gguf"
+        assert req.n_ctx == 1024
+        assert req.n_threads == 4
+        assert req.n_batch == 128
+        assert req.use_mmap is True
+        assert req.use_mlock is False
+        assert req.kv_cache_quant == "q8_0"
+
+    async def test_load_passes_low_ram_through(self):
+        captured: list[LoadModelRequest] = []
+
+        async def _go():
+            async def handler(msg):
+                if isinstance(msg, LoadModelRequest):
+                    captured.append(msg)
+                    return ModelLoaded(
+                        request_id=msg.request_id,
+                        model_path=msg.model_path,
+                        backend="cpu_stream",
+                    )
+                return None
+
+            gen = self._run(QueueTransport(maxsize=4), QueueTransport(maxsize=4), handler)
+            async for client, app in gen:
+                r = await client.post(
+                    "/v1/load",
+                    json={
+                        "model_path": "/tmp/model",
+                        "quantization": "none",
+                        "backend": "cpu_stream",
+                        "low_ram": True,
+                    },
+                )
+                assert r.status_code == 200
+                return r
+
+        await asyncio.wait_for(_go(), timeout=10)
+        assert len(captured) == 1
+        req = captured[0]
+        assert req.backend == "cpu_stream"
+        assert req.low_ram is True
+
+
+    async def test_load_defaults_fill_missing_knobs(self):
+        captured: list[LoadModelRequest] = []
+        defaults = LoadModelRequest(
+            model_path="/default/model.gguf",
+            backend="cpu",
+            n_ctx=1024,
+            n_batch=128,
+            use_mmap=True,
+            use_mlock=False,
+            kv_cache_quant="q8_0",
+        )
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(
+            transport=req_t,
+            response_transport=resp_t,
+            model_name="m",
+            load_defaults=defaults,
+        )
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, LoadModelRequest):
+                    await resp_t.put(
+                        ModelLoaded(
+                            request_id=msg.request_id,
+                            model_path=msg.model_path,
+                            backend="cpu",
+                        )
+                    )
+                    captured.append(msg)
+
+        task = asyncio.create_task(engine())
+        from kiln.engine.gateway import _response_loop
+
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://t"
+            ) as c:
+                # No knobs in the body: defaults must apply.
+                r = await c.post("/v1/load", json={"quantization": "none"})
+                assert r.status_code == 200
+        finally:
+            task.cancel()
+            listener.cancel()
+
+        assert len(captured) == 1
+        req = captured[0]
+        assert req.model_path == "/default/model.gguf"
+        assert req.backend == "cpu"
+        assert req.n_ctx == 1024
+        assert req.n_batch == 128
+        assert req.kv_cache_quant == "q8_0"
         # A TokenDelta for a streaming request must never resolve an unrelated
         # pending waiter, and a non-streaming chat waiter still resolves.
         req_t = QueueTransport(maxsize=4)
@@ -421,3 +641,194 @@ class TestRoundTrip:
                     assert "invalid_keep_fraction" in r.text
         finally:
             task.cancel()
+
+
+class TestToolDispatch:
+    """Gateway renders engine-produced tool_calls in OpenAI shape."""
+
+    def _tool_call(self, name: str = "get_weather") -> dict:
+        return {
+            "id": "call_abc123",
+            "type": "function",
+            "function": {"name": name, "arguments": '{"city": "Paris"}'},
+        }
+
+    async def test_non_streaming_renders_tool_calls(self):
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(transport=req_t, response_transport=resp_t, model_name="m")
+        captured = asyncio.Queue()
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, GenerateRequest):
+                    await captured.put(msg)
+                    await resp_t.put(GenerateComplete(
+                        request_id=msg.request_id,
+                        text="<|function_call|>...",
+                        finish_reason="tool_calls",
+                        tool_calls=(self._tool_call(),),
+                    ))
+
+        task = asyncio.create_task(engine())
+        from kiln.engine.gateway import _response_loop
+
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+                r = await asyncio.wait_for(
+                    c.post(
+                        "/v1/chat/completions",
+                        json={
+                            "messages": [{"role": "user", "content": "weather?"}],
+                            "tools": [{"type": "function", "function": {"name": "get_weather"}}],
+                            "stream": False,
+                        },
+                    ),
+                    timeout=10,
+                )
+        finally:
+            task.cancel()
+            listener.cancel()
+
+        assert r.status_code == 200
+        body = r.json()
+        msg = body["choices"][0]["message"]
+        assert msg["role"] == "assistant"
+        assert msg["content"] is None
+        assert msg["tool_calls"][0]["function"]["name"] == "get_weather"
+        assert body["choices"][0]["finish_reason"] == "tool_calls"
+        # tools reach the engine verbatim
+        req = await asyncio.wait_for(captured.get(), timeout=2)
+        assert req.tools and req.tools[0].function["name"] == "get_weather"
+
+    async def test_non_streaming_plain_text_unaffected(self):
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(transport=req_t, response_transport=resp_t, model_name="m")
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, GenerateRequest):
+                    await resp_t.put(GenerateComplete(
+                        request_id=msg.request_id, text="plain answer", finish_reason="stop"
+                    ))
+
+        task = asyncio.create_task(engine())
+        from kiln.engine.gateway import _response_loop
+
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+                r = await asyncio.wait_for(
+                    c.post(
+                        "/v1/chat/completions",
+                        json={"messages": [{"role": "user", "content": "hi"}]},
+                    ),
+                    timeout=10,
+                )
+        finally:
+            task.cancel()
+            listener.cancel()
+
+        body = r.json()
+        assert body["choices"][0]["message"]["content"] == "plain answer"
+        assert "tool_calls" not in body["choices"][0]["message"]
+
+    async def test_streaming_emits_tool_calls_delta(self):
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(transport=req_t, response_transport=resp_t, model_name="m")
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, GenerateRequest):
+                    await resp_t.put(TokenDelta(request_id=msg.request_id, token="<|function"))
+                    await resp_t.put(TokenDelta(
+                        request_id=msg.request_id,
+                        token="",
+                        finish_reason="tool_calls",
+                        tool_calls=(self._tool_call(),),
+                    ))
+                    await resp_t.put(GenerateComplete(
+                        request_id=msg.request_id, text="", finish_reason="tool_calls",
+                        tool_calls=(self._tool_call(),),
+                    ))
+
+        task = asyncio.create_task(engine())
+        from kiln.engine.gateway import _response_loop
+
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            payload = {
+                "messages": [{"role": "user", "content": "weather?"}],
+                "tools": [{"type": "function", "function": {"name": "get_weather"}}],
+                "stream": True,
+            }
+            lines = await asyncio.wait_for(_stream_lines(app, payload), timeout=10)
+        finally:
+            task.cancel()
+            listener.cancel()
+
+        tc_deltas = [
+            line for line in lines
+            if '"tool_calls"' in line
+        ]
+        assert len(tc_deltas) >= 1
+        import json as _json
+        chunk = _json.loads(tc_deltas[0].split("data: ", 1)[1])
+        delta = chunk["choices"][0]["delta"]
+        assert delta["tool_calls"][0]["function"]["name"] == "get_weather"
+        assert any("data: [DONE]" == line for line in lines)
+
+    async def test_tool_results_round_trip_to_engine(self):
+        """Tool-role messages with tool_call_id flow through unchanged."""
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(transport=req_t, response_transport=resp_t, model_name="m")
+        captured = asyncio.Queue()
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, GenerateRequest):
+                    await captured.put(msg)
+                    await resp_t.put(GenerateComplete(
+                        request_id=msg.request_id, text="18C", finish_reason="stop"
+                    ))
+
+        task = asyncio.create_task(engine())
+        from kiln.engine.gateway import _response_loop
+
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+                await asyncio.wait_for(
+                    c.post(
+                        "/v1/chat/completions",
+                        json={
+                            "messages": [
+                                {"role": "user", "content": "weather in Paris?"},
+                                {"role": "assistant", "content": None, "tool_calls": [
+                                    {"id": "c1", "type": "function",
+                                     "function": {"name": "get_weather", "arguments": "{}"}},
+                                ]},
+                                {"role": "tool", "tool_call_id": "c1", "content": '{"temp": 18}'},
+                            ],
+                        },
+                    ),
+                    timeout=10,
+                )
+        finally:
+            task.cancel()
+            listener.cancel()
+
+        req = await asyncio.wait_for(captured.get(), timeout=2)
+        assistant = [m for m in req.messages if m.role == "assistant"][0]
+        assert assistant.tool_calls and assistant.tool_calls[0]["id"] == "c1"
+        tool_msg = [m for m in req.messages if m.role == "tool"][0]
+        assert tool_msg.tool_call_id == "c1"
+        assert tool_msg.content == '{"temp": 18}'
