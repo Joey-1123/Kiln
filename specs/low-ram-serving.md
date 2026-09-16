@@ -108,8 +108,12 @@ streamed layer.
 
 - `auto` deployment, `transformers` gating, `vllm`/`sglang` workers — deferred.
 
-## Blocks
+## Blocks (status)
 
-- llama.cpp GGUF runtime and `cpu_stream` real-hardware validation.
+- llama.cpp GGUF runtime: **resolved** — `llama-cpp-python==0.3.35` built
+  (CPU, 4 GB box) and the full suite passes with it installed.
+- `cpu_stream` real-hardware validation: **g8 PASS** (tiny ckpt generates +
+  streams). g9 needs a real ~4B checkpoint (ram-tier OOM vs disk-tier stream);
+  the tier routing bug that would have OOM'd low-ram loads was found and fixed.
 - F5/F6 CI self-hosted-gpu runners.
 - AMD ROCm real-hardware spot checks.
