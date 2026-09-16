@@ -10,7 +10,7 @@ consumer hardware. Python ≥3.10,<3.13. Apache-2.0.
 ```bash
 uv venv --python 3.12 .venv          # dev interpreter (system python may be unsupported)
 uv pip install -e ".[dev]"           # editable install + test deps
-pytest tests/ -v                     # fast suite (smoke tests deselected by default)
+pytest tests/ -v                     # fast suite (GPU/parity suites auto-skip without a GPU)
 ruff check src/kiln/ tests/          # lint — must be clean before any commit
 ```
 

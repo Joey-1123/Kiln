@@ -150,7 +150,7 @@ install.
 ```bash
 uv venv --python 3.12 .venv
 uv pip install -e ".[dev]"
-pytest tests/ -v                 # fast suite (smoke tests deselected by default)
+pytest tests/ -v                 # fast suite (GPU/parity suites auto-skip without a GPU)
 ruff check src/kiln/ tests/     # lint — must be clean before any commit
 ```
 
