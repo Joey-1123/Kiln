@@ -427,6 +427,36 @@ def serve(
     quant: Annotated[
         str, typer.Option("--quant", "-q", help="Quantization: none|4bit|8bit|gptq|awq")
     ] = "none",
+    backend: Annotated[
+        str,
+        typer.Option("--backend", help="Backend for /v1/load: cpu|cuda|auto"),
+    ] = "auto",
+    low_ram: Annotated[
+        bool | None,
+        typer.Option(
+            "--low-ram/--no-low-ram",
+            help="Low-RAM CPU serving profile: mmap on, mlock off, q8_0 KV "
+            "cache, n_batch 128, conservative n_ctx (see --ctx), preflight "
+            "warnings for swap and slow disks. Default: config serve.low_ram.",
+        ),
+    ] = None,
+    ctx: Annotated[
+        int,
+        typer.Option("--ctx", help="llama.cpp context length for /v1/load "
+                     "defaults (low-ram default: 1024)."),
+    ] = 0,
+    n_threads: Annotated[
+        Optional[int],
+        typer.Option("--n-threads", help="llama.cpp CPU thread count "
+                     "(default: physical cores)."),
+    ] = None,
+    token: Annotated[
+        Optional[str],
+        typer.Option(
+            "--token",
+            help="Require this X-API-Token (env: KILN_API_TOKEN) for non-loopback binds.",
+        ),
+    ] = None,
 ) -> None:
     """Start the OpenAI/Anthropic-compatible API server."""
     import asyncio
@@ -434,6 +464,7 @@ def serve(
 
     import uvicorn
 
+    from kiln.engine.backends.cpu_stream import register as register_cpu_stream
     from kiln.engine.backends.cuda_native import register as register_cuda
     from kiln.engine.backends.llama_cpp import register as register_cpu
     from kiln.engine.engine import Engine
@@ -493,19 +524,105 @@ def serve(
     # Register backends (never imports torch/llama_cpp)
     register_cuda()
     register_cpu()
+    register_cpu_stream()
 
-    model_name = model or "default"
+    if backend not in ("auto", "cpu", "cuda", "cpu_stream"):
+        console.print(
+            f"[red]Unknown backend {backend!r}. "
+            "Choose from: cpu, cuda, cpu_stream, auto[/red]"
+        )
+        raise typer.Exit(exitcodes.USAGE)
 
-    # Load config for serve settings if provided
-    api_token = None
+    def _low_ram_defaults(serve_cfg, *, cli_ctx: int, cli_threads: int | None) -> Any:
+        """Build the /v1/load default knobs for a low-RAM profile."""
+        from kiln.engine.messages import LoadModelRequest as LoadReq
+
+        safe_ctx = cli_ctx if cli_ctx > 0 else (serve_cfg.context_length if serve_cfg else 1024)
+        n_batch = serve_cfg.n_batch if serve_cfg else 128
+        kv = serve_cfg.kv_cache_quant if serve_cfg else "q8_0"
+        mmap = serve_cfg.use_mmap if serve_cfg else True
+        mlock = serve_cfg.use_mlock if serve_cfg else False
+        threads = cli_threads if cli_threads is not None else (
+            serve_cfg.n_threads if serve_cfg else None
+        )
+        if cli_ctx > 0:
+            console.print(
+                f"[yellow]Low-RAM mode: --ctx {cli_ctx} requested. Run "
+                "'kiln plan cpu -m model.gguf' for a RAM-fit max context.[/yellow]"
+            )
+        return LoadReq(
+            model_path=model or "",
+            backend="cpu" if backend == "auto" else backend,
+            n_ctx=safe_ctx,
+            n_threads=threads,
+            n_batch=n_batch,
+            use_mmap=mmap,
+            use_mlock=mlock,
+            kv_cache_quant=kv,
+            low_ram=True,
+        )
+
+    # Resolve API token: CLI --token > KILN_API_TOKEN env > config file.
+    # Default is None — auth is off on loopback only (see guard below).
+    import os
+
+    api_token = token or os.environ.get("KILN_API_TOKEN")
+    serve_cfg = None
+    load_defaults = None
     if config:
         try:
             from kiln.config.schema import load_config
             cfg = load_config(config)
             host = cfg.recipe.serve.host
             port = cfg.recipe.serve.port
+            api_token = api_token or cfg.recipe.serve.token
+            serve_cfg = cfg.recipe.serve
         except Exception as exc:
             console.print(f"[yellow]Warning: could not load config: {exc}[/yellow]")
+
+    use_low_ram = low_ram if low_ram is not None else (
+        serve_cfg.low_ram if serve_cfg is not None else False
+    )
+    if use_low_ram:
+        load_defaults = _low_ram_defaults(
+            serve_cfg, cli_ctx=ctx, cli_threads=n_threads
+        )
+        if model:
+            from kiln.utils.platform import is_rotational_disk
+
+            disk = is_rotational_disk(model)
+            if disk is True:
+                console.print(
+                    "[yellow]Warning: the model file is on a rotational disk — "
+                    "mmap'd weight eviction will be slow. Consider a copy on "
+                    "SSD/NVMe.[/yellow]"
+                )
+            elif disk is None:
+                console.print(
+                    "[yellow]Warning: cannot determine the model disk type — "
+                    "records on SATA/HDD thresh badly with swapped weights.[/yellow]"
+                )
+        console.print(
+            "[dim]Low-RAM profile: mmap on, mlock off, KV q8_0, n_batch "
+            f"{load_defaults.n_batch}, n_ctx {load_defaults.n_ctx} "
+            "(override per-load via POST /v1/load).[/dim]"
+        )
+
+    model_name = model or "default"
+
+    # Security default: a server bound to a non-loopback interface MUST be
+    # protected by a token, or it is just an open sidecar for model uploads.
+    if api_token is None:
+        loopback = host in ("127.0.0.1", "localhost", "::1")
+        if not loopback:
+            console.print(
+                "[red]Refusing to bind a non-loopback address without an API token.[/red]"
+            )
+            console.print(
+                "[dim]Pass --token <value> or set KILN_API_TOKEN to authenticate "
+                "via the X-API-Token header.[/dim]"
+            )
+            raise typer.Exit(exitcodes.USAGE)
 
     if supervisor:
         from kiln.engine.supervisor import Supervisor, SupervisorConfig
@@ -528,6 +645,7 @@ def serve(
             model_name=model_name,
             api_token=api_token,
             response_transport=link.gateway_from_engine,
+            load_defaults=load_defaults,
         )
         supervisor_cfg = SupervisorConfig(engine_cmd=engine_cmd)
         supervisor_obj = Supervisor(supervisor_cfg)
@@ -570,6 +688,7 @@ def serve(
             api_token=api_token,
             response_transport=link.gateway_from_engine,
             offload_stats=_offload_bars(engine),
+            load_defaults=load_defaults,
         )
     else:
         engine_out = QueueTransport()  # engine → gateway
@@ -582,6 +701,7 @@ def serve(
             api_token=api_token,
             response_transport=engine_out,
             offload_stats=_offload_bars(engine),
+            load_defaults=load_defaults,
         )
 
     console.print(f"[green]Kiln server starting on {host}:{port}[/green]")
@@ -614,7 +734,7 @@ def chat(
     model: Annotated[Optional[str], typer.Option("--model", "-m")] = None,
     server: Annotated[
         str, typer.Option("--server", help="Server URL to connect to.")
-    ] = "http://localhost:8080",
+    ] = "http://localhost:8000",
 ) -> None:
     """Chat with a model interactively via the running server."""
     from kiln.chat import run_chat
@@ -855,11 +975,13 @@ def benchmark(
     be registered and the model must load, otherwise it exits 1.
     """
     from kiln.engine.backends import get_backend, list_backends
+    from kiln.engine.backends.cpu_stream import register as register_cpu_stream
     from kiln.engine.backends.cuda_native import register as register_cuda
     from kiln.engine.backends.llama_cpp import register as register_cpu
 
     register_cpu()
     register_cuda()
+    register_cpu_stream()
 
     if requests < 1:
         console.print("[red]--requests must be >= 1.[/red]")

@@ -18,7 +18,7 @@ _INFO = BackendInfo(
     supports_gpu=False,
     supports_cpu=True,
     supports_streaming=True,
-    supports_tools=False,  # tools not yet implemented for CPU
+    supports_tools=True,  # engine-side marker/JSON tool protocol over plain text
     supports_nf4=False,
     supports_gptq=False,
     supports_gguf=True,
@@ -34,6 +34,21 @@ _INFO = BackendInfo(
 def register() -> None:
     """Register the CPU backend (never imports llama_cpp)."""
     register_backend(_INFO)
+
+
+def _default_n_threads() -> int:
+    """Physical core count, falling back gracefully. ht unless pinned."""
+    try:
+        import psutil
+
+        n = psutil.cpu_count(logical=False)
+        if n and n > 0:
+            return int(n)
+    except Exception:
+        pass
+    import os
+
+    return int(os.cpu_count() or 4)
 
 
 class CPUBackend:
@@ -56,12 +71,53 @@ class CPUBackend:
         """Path of the currently loaded model, or None."""
         return self._model_path
 
-    def load_model(self, model_path: str, *, n_ctx: int = 4096, n_threads: int = 4) -> None:
-        """Load a GGUF model."""
+    def load_model(
+        self,
+        model_path: str,
+        *,
+        n_ctx: int | None = None,
+        n_threads: int | None = None,
+        n_batch: int | None = None,
+        use_mmap: bool | None = None,
+        use_mlock: bool | None = None,
+        kv_cache_quant: str | None = None,
+    ) -> None:
+        """Load a GGUF model.
+
+        All knobs map 1:1 to ``llama_cpp.Llama`` constructor args. ``n_ctx``
+        defaults to 4096; ``n_threads`` defaults to physical core count
+        (hyper-threads inflate llama.cpp CPU contention).
+        """
         from llama_cpp import Llama
 
-        log.info("Loading CPU model: %s (n_ctx=%d)", model_path, n_ctx)
-        self._llm = Llama(model_path=model_path, n_ctx=n_ctx, n_threads=n_threads)
+        if n_ctx is None:
+            n_ctx = 4096
+        if n_threads is None:
+            n_threads = _default_n_threads()
+        if use_mmap is None:
+            use_mmap = True
+        if use_mlock is None:
+            use_mlock = False
+        kv_quant = kv_cache_quant or "f16"
+        if kv_quant not in ("f16", "q8_0"):
+            raise ValueError(f"Unsupported KV cache quant: {kv_quant}")
+
+        log.info(
+            "Loading CPU model: %s (n_ctx=%d, n_threads=%d, n_batch=%s, "
+            "mmap=%s, mlock=%s, kv=%s)",
+            model_path, n_ctx, n_threads, n_batch or "default",
+            use_mmap, use_mlock, kv_quant,
+        )
+        self._llm = Llama(
+            model_path=model_path,
+            n_ctx=n_ctx,
+            n_threads=n_threads,
+            n_batch=n_batch,
+            use_mmap=use_mmap,
+            use_mlock=use_mlock,
+            type_k=kv_quant,
+            type_v=kv_quant,
+        )
         self._model_path = model_path
         log.info("Model loaded: %s", model_path)
 

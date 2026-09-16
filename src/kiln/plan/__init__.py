@@ -41,12 +41,16 @@ class PlanResult:
     reasoning: str
     suggested_config: dict[str, Any] = field(default_factory=dict)
     training_verdict: Verdict | None = field(default=None)
+    serving_verdict: Verdict | None = field(default=None)
+    serving_est_gb: float | None = field(default=None)
+    serving_max_ctx: int | None = field(default=None)
 
     def to_dict(self) -> dict:
         """Serialize this plan result to a plain dict."""
         d = asdict(self)
-        if d["training_verdict"] is not None:
-            d["training_verdict"] = d["training_verdict"].value
+        for key in ("training_verdict", "serving_verdict"):
+            if d.get(key) is not None:
+                d[key] = d[key].value
         return d
 
 
@@ -122,11 +126,16 @@ def build_plan() -> PlanResult:
     vram_gb = (gpu["vram_mib"] / 1024) if (gpu and gpu["vram_mib"]) else None
     ram_gb = _get_ram_gb()
     disk_gb = _get_disk_free_gb()
+    ram_bytes = int(ram_gb * (1024**3)) if ram_gb else None
 
     if gpu and gpu["family"] == "amd":
         backend = "roc" if vram_gb and vram_gb >= 4.0 else "cpu"
     else:
         backend = "cuda" if gpu_name and vram_gb and vram_gb >= 4.0 else "cpu"
+
+    serving_verdict: Verdict | None = None
+    serving_est_gb: float | None = None
+    serving_max_ctx: int | None = None
 
     if backend in ("cuda", "roc"):
         if vram_gb and vram_gb >= 12.0:
@@ -148,11 +157,53 @@ def build_plan() -> PlanResult:
                 "limited; small models only, Q4_K_M required."
             )
     else:
-        quant = "Q8_0"
-        reasoning = (
-            "No GPU detected. CPU serving available via llama.cpp backend."
-            + (f" {ram_gb:.1f} GB RAM." if ram_gb else "")
+        # CPU tier: ask the RAM-fit estimator before recommending a quant.
+        # The blind Q8_0 recommendation was wrong on small-RAM boxes, where a
+        # 4B model at Q8_0 (~4.2 GiB) exceeds a 4 GiB machine outright.
+        from kiln.config.schema import PlanPolicyConfig
+        from kiln.plan.cpu_fit import estimate_cpu_serve_bytes
+
+        policy = PlanPolicyConfig()
+        ref_params = 4_000_000_000  # representative 4B reference model
+        fit_q4 = estimate_cpu_serve_bytes(
+            param_count=ref_params,
+            quant="Q4_K_M",
+            n_ctx=4096,
+            available_ram_bytes=ram_bytes or 0,
+            streamed=False,
         )
+        fit_q8 = estimate_cpu_serve_bytes(
+            param_count=ref_params,
+            quant="Q8_0",
+            n_ctx=4096,
+            available_ram_bytes=ram_bytes or 0,
+            streamed=False,
+        )
+        # Prefer Q8_0 (quality) only when it genuinely fits with headroom.
+        if ram_bytes and fit_q8.total_bytes <= ram_bytes * policy.recommended_fraction:
+            quant = "Q8_0"
+            serving_verdict = Verdict.RECOMMENDED
+            serving_est_gb = fit_q8.total_bytes / (1024**3)
+        else:
+            quant = "Q4_K_M"
+            serving_verdict = classify_fit(
+                estimated_bytes=fit_q4.total_bytes,
+                available_bytes=ram_bytes or 0,
+                policy=policy,
+            )
+            serving_est_gb = fit_q4.total_bytes / (1024**3)
+            serving_max_ctx = fit_q4.max_safe_ctx
+
+        parts = ["No GPU detected. CPU serving available via llama.cpp backend."]
+        if ram_gb:
+            parts.append(f"{ram_gb:.1f} GB RAM.")
+        parts.append(f"Quant {quant}.")
+        if serving_max_ctx is not None:
+            parts.append(
+                f"RAM-fit limits context to {serving_max_ctx} tokens "
+                "(raise by shrinking context, batch, or model)."
+            )
+        reasoning = " ".join(parts)
 
     suggested: dict[str, Any] = {
         "serving": {
@@ -160,6 +211,10 @@ def build_plan() -> PlanResult:
             "quantization": quant,
         },
     }
+    if backend == "cpu" and serving_max_ctx is not None:
+        suggested["serving"]["context_length"] = serving_max_ctx
+        suggested["serving"]["use_mmap"] = True
+        suggested["serving"]["use_mlock"] = False
 
     # Representative QLoRA training-fit verdict for a ~7B model against the
     # detected VRAM, using default policy thresholds.  Pure torch-free math.
@@ -192,6 +247,9 @@ def build_plan() -> PlanResult:
         reasoning=reasoning,
         suggested_config=suggested,
         training_verdict=training_verdict,
+        serving_verdict=serving_verdict,
+        serving_est_gb=serving_est_gb,
+        serving_max_ctx=serving_max_ctx,
     )
 
 
@@ -203,6 +261,12 @@ def format_plan(plan: PlanResult) -> str:
     ]
     if plan.training_verdict is not None:
         lines.append(f"Train fit:   {plan.training_verdict.value}")
+    if plan.serving_verdict is not None:
+        lines.append(f"Serve fit:   {plan.serving_verdict.value}")
+    if plan.serving_est_gb is not None:
+        lines.append(f"Serve est:   {plan.serving_est_gb:.1f} GiB")
+    if plan.serving_max_ctx is not None:
+        lines.append(f"Max ctx:     {plan.serving_max_ctx}")
     if plan.vram_gb is not None:
         lines.append(f"VRAM:        {plan.vram_gb:.1f} GB")
     else:

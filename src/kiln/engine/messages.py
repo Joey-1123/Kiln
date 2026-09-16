@@ -30,6 +30,7 @@ class ChatMessage:
     content: str = ""
     name: str | None = None
     tool_call_id: str | None = None
+    tool_calls: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class TokenDelta:
     request_id: str = ""
     token: str = ""
     finish_reason: str | None = None
+    tool_calls: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,7 @@ class GenerateComplete:
     finish_reason: str = "stop"
     usage_prompt_tokens: int = 0
     usage_completion_tokens: int = 0
+    tool_calls: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -117,6 +120,13 @@ class LoadModelRequest:
     model_path: str = ""
     backend: str = ""  # "cuda" | "cpu" | "" for auto
     quantization: str = "none"  # none | 4bit | 8bit | gptq | awq
+    n_ctx: int | None = None  # llama.cpp context length override
+    n_threads: int | None = None  # llama.cpp CPU threads override
+    n_batch: int | None = None  # llama.cpp prefill batch size
+    use_mmap: bool | None = None  # llama.cpp weight memory mapping
+    use_mlock: bool | None = None  # llama.cpp pin weights in RAM
+    kv_cache_quant: str | None = None  # "f16" | "q8_0" (type_k/type_v)
+    low_ram: bool = False  # cpu_stream: disable prefetch, single-layer residency
 
 
 @dataclass(frozen=True)
@@ -195,6 +205,43 @@ _ALLOWED_TYPES = set(_MSG_TYPES.keys())
 # Serialisation (numpy-only, torch-free)
 # ---------------------------------------------------------------------------
 
+# Nested dataclass containers that the wire flattens to dicts; rebuild them
+# on deserialize. Ordinal-typed tuple fields are rebuilt from the field
+# annotation (``tuple[ChatMessage, ...]`` -> list[dict] on the wire).
+_NESTED_FIELDS: dict[str, type] = {
+    "ChatMessage": ChatMessage,
+    "ToolDefinition": ToolDefinition,
+}
+
+
+def _rehydrate(cls: type, data: dict) -> dict:
+    """Rebuild nested dataclass containers from their flattened dict form.
+
+    Only :class:`GenerateRequest` carries nested dataclasses today; keep the
+    rehydration driven by field annotations so future nested fields are picked
+    up without new branches.
+    """
+    try:
+        hints = __import__("typing").get_type_hints(cls)
+    except Exception:  # pragma: no cover - annotations always resolvable here
+        return data
+    for name, hint in hints.items():
+        # tuple[SomeDataclass, ...] -> list[dict] on the wire; a plain
+        # tuple[str, ...] -> list. Rebuild both to tuple, rehydrating
+        # dataclass members where annotated.
+        args = getattr(hint, "__args__", ())
+        if not args:
+            continue
+        inner = args[0]
+        if name in data and isinstance(data[name], (list, tuple)):
+            if inner in _NESTED_FIELDS.values():
+                values = tuple(inner(**item) for item in data[name])
+            else:
+                values = tuple(data[name])
+            data = {**data, name: values}
+    return data
+
+
 def _numpy_safe(obj: object) -> object:
     """Convert numpy types to JSON-safe Python primitives."""
     if isinstance(obj, np.integer):
@@ -230,7 +277,7 @@ def deserialize(data: dict) -> EngineMessage:
     # Filter to only fields the dataclass accepts; __type__ is init=False
     known = set(cls.__dataclass_fields__.keys()) - {"__type__"}
     filtered = {k: v for k, v in data.items() if k in known}
-    return cls(**filtered)
+    return cls(**_rehydrate(cls, filtered))
 
 
 # ---------------------------------------------------------------------------

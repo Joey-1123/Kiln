@@ -194,3 +194,68 @@ def gpu_devices() -> list[dict]:
     if rocm_out.strip():
         return parse_rocm_smi_json(rocm_out)
     return []
+
+
+# ---------------------------------------------------------------------------
+# Low-RAM CPU serving helpers.
+
+def _rotational_flag(dev: str) -> bool | None:
+    """Read the kernel's ``queue/rotational`` flag for a block device."""
+    try:
+        with open(
+            f"/sys/class/block/{dev}/queue/rotational", encoding="utf-8"
+        ) as fh:
+            return fh.read().strip() == "1"
+    except OSError:
+        return None
+
+
+def is_rotational_disk(path: str) -> bool | None:
+    """Return True when the file lives on a rotational (HDD) filesystem.
+
+    True => page-cache thrash will hurt badly with mmap'd weights (the
+    low-RAM page-cache death spiral). False => SSD/NVMe. None => unknown
+    (sysfs lookup failed or path not on a block device) — callers must treat
+    None as "proceed but warn".
+
+    Fast: reads ``/sys/class/block/<dev>/queue/rotational`` instead of
+    benchmarking the device. Linux-only; other platforms return None.
+    """
+    if not is_linux():
+        return None
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["findmnt", "-n", "-o", "SOURCE", "--target", path],
+            capture_output=True, text=True, timeout=5,
+        )
+        src = out.stdout.strip()
+        if not src:
+            return None
+        dev = src.rsplit("/", 1)[-1]
+        if dev.startswith("loop"):
+            # loop devices (fuse/snap mounts) don't expose queue/rotational.
+            return None
+        return _rotational_flag(dev)
+    except (OSError, subprocess.TimeoutExpired, FileNotFoundError):
+        return None
+
+
+def release_system_memory() -> bool:
+    """Return freed arenas to the OS (Linux glibc ``malloc_trim(0)``).
+
+    llama.cpp's heap grows per allocate/free; on low-RAM boxes this keeps
+    RSS from ratcheting up across long generations. No-op (False) on
+    non-glibc platforms.
+    """
+    if not is_linux():
+        return False
+    import ctypes
+
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+        result = libc.malloc_trim(0)
+        return bool(result)
+    except (OSError, AttributeError):
+        return False

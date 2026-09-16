@@ -16,6 +16,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 async def _run(host: str, port_a: int, port_b: int) -> None:
+    from kiln.engine.backends.cpu_stream import register as register_cpu_stream
     from kiln.engine.backends.cuda_native import register as register_cuda
     from kiln.engine.backends.llama_cpp import register as register_cpu
     from kiln.engine.engine import Engine
@@ -23,6 +24,7 @@ async def _run(host: str, port_a: int, port_b: int) -> None:
 
     register_cuda()
     register_cpu()
+    register_cpu_stream()
     link = ZmqLink.connect_to(host, port_a=port_a, port_b=port_b)
     engine = Engine(
         gateway_transport=link.engine_from_gateway,

@@ -58,6 +58,7 @@ class OpenAIChatMessage(BaseModel):
     content: str | None = None
     name: str | None = None
     tool_call_id: str | None = None
+    tool_calls: list[dict[str, Any]] | None = None
 
 
 class OpenAITool(BaseModel):
@@ -156,6 +157,22 @@ class ErrorEnvelope(BaseModel):
     error: dict[str, Any]
 
 
+def _assistant_message(resp: GenerateComplete) -> dict:
+    """Render the assistant message for an OpenAI chat completion.
+
+    A tool-calling response carries ``tool_calls`` with ``content`` set to
+    ``None`` (OpenAI shape); an ordinary response carries ``content`` and no
+    ``tool_calls``.
+    """
+    if resp.tool_calls:
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": list(resp.tool_calls),
+        }
+    return {"role": "assistant", "content": resp.text}
+
+
 # ---------------------------------------------------------------------------
 # SSE helpers
 # ---------------------------------------------------------------------------
@@ -185,6 +202,7 @@ def create_gateway(
     api_token: str | None = None,
     response_transport: Transport | None = None,
     offload_stats: Callable[[], MemoryBars] | None = None,
+    load_defaults: LoadModelRequest | None = None,
 ) -> FastAPI:
     """Create the FastAPI gateway app.
 
@@ -203,6 +221,10 @@ def create_gateway(
         Optional provider of live memory bars (wired to the engine's
         ``OffloadCoordinator.stats()``). Used by the /v1/metrics endpoint.
         When absent the memory fields report zeros.
+    load_defaults : LoadModelRequest | None
+        Default backing knobs for POST /v1/load (e.g. a low-RAM profile from
+        ``kiln serve --low-ram``). Request-body values win, so clients can
+        still override per-load.
     """
     app = FastAPI(
         title="Kiln",
@@ -226,11 +248,13 @@ def create_gateway(
 
     @app.middleware("http")
     async def auth_middleware(request: Request, call_next: Any) -> Any:
-        """Check API token if configured."""
+        """Check API token if configured (constant-time compare)."""
         token = app.state.api_token
         if token and request.url.path not in ("/health", "/docs", "/openapi.json"):
+            import hmac
+
             provided = request.headers.get("x-api-token", "")
-            if provided != token:
+            if not hmac.compare_digest(provided, token):
                 return JSONResponse(
                     status_code=401,
                     content={"error": {"code": "unauthorized", "message": "Invalid API token"}},
@@ -280,6 +304,11 @@ def create_gateway(
     # Load model
     # -----------------------------------------------------------------------
 
+    def _load_knob(body: dict[str, Any], name: str, default: Any) -> Any:
+        """Request body wins; falling back to the server's low-RAM defaults."""
+        value = body.get(name)
+        return value if value is not None else default
+
     @app.post("/v1/load")
     async def load_model(body: dict[str, Any]) -> dict[str, Any]:
         """Load a model into the engine."""
@@ -303,12 +332,20 @@ def create_gateway(
         req_id = str(uuid.uuid4())
         fut: asyncio.Future[ModelLoaded | GenerateError] = asyncio.get_event_loop().create_future()
         app.state._pending[req_id] = fut
+        defaults = load_defaults or LoadModelRequest(model_path="")
         try:
             await transport.put(LoadModelRequest(
                 request_id=req_id,
-                model_path=body.get("model_path", ""),
-                backend=body.get("backend", ""),
+                model_path=body.get("model_path", "") or defaults.model_path,
+                backend=_load_knob(body, "backend", defaults.backend),
                 quantization=quant,
+                n_ctx=_load_knob(body, "n_ctx", defaults.n_ctx),
+                n_threads=_load_knob(body, "n_threads", defaults.n_threads),
+                n_batch=_load_knob(body, "n_batch", defaults.n_batch),
+                use_mmap=_load_knob(body, "use_mmap", defaults.use_mmap),
+                use_mlock=_load_knob(body, "use_mlock", defaults.use_mlock),
+                kv_cache_quant=_load_knob(body, "kv_cache_quant", defaults.kv_cache_quant),
+                low_ram=bool(_load_knob(body, "low_ram", defaults.low_ram)),
             ))
             resp = await asyncio.wait_for(fut, timeout=300.0)
             if isinstance(resp, GenerateError):
@@ -394,6 +431,7 @@ def create_gateway(
                 content=m.content or "",
                 name=m.name,
                 tool_call_id=m.tool_call_id,
+                tool_calls=tuple(m.tool_calls) if m.tool_calls else (),
             )
             for m in body.messages
         )
@@ -446,7 +484,13 @@ def create_gateway(
                 id=f"chatcmpl-{req_id}",
                 created=int(time.time()),
                 model=body.model or app.state.model_name,
-                choices=[OpenAIChoice(message={"role": "assistant", "content": resp.text})],
+                choices=[OpenAIChoice(
+                    message=_assistant_message(resp),
+                    finish_reason=(
+                        resp.finish_reason
+                        or ("tool_calls" if resp.tool_calls else "stop")
+                    ),
+                )],
                 usage=OpenAIUsage(
                     prompt_tokens=resp.usage_prompt_tokens,
                     completion_tokens=resp.usage_completion_tokens,
@@ -554,6 +598,12 @@ async def _stream_openai(
     loop = asyncio.get_event_loop()
     fut: asyncio.Future[GenerateComplete | GenerateError] = loop.create_future()
     state._pending[req.request_id] = fut
+    # Create the response queue BEFORE dispatching: tokens routed to a missing
+    # queue are dropped, so eager registration guarantees the engine's first
+    # TokenDelta finds a sink.
+    if not hasattr(state, "_response_queues"):
+        state._response_queues = {}
+    state._response_queues[req.request_id] = asyncio.Queue()
 
     await transport.put(req)
 
@@ -579,6 +629,11 @@ async def _stream_openai(
                 if isinstance(msg, TokenDelta):
                     if msg.token:
                         state.metrics.token(req.request_id)
+                    delta: dict[str, Any] = {}
+                    if msg.token:
+                        delta["content"] = msg.token
+                    if msg.tool_calls:
+                        delta["tool_calls"] = list(msg.tool_calls)
                     chunk = {
                         "id": f"chatcmpl-{req.request_id}",
                         "object": "chat.completion.chunk",
@@ -586,7 +641,7 @@ async def _stream_openai(
                         "model": req.model,
                         "choices": [{
                             "index": 0,
-                            "delta": {"content": msg.token} if msg.token else {},
+                            "delta": delta,
                             "finish_reason": msg.finish_reason,
                         }],
                     }
@@ -608,6 +663,10 @@ async def _stream_openai(
                     last_send = time.time()
     finally:
         state._pending.pop(req.request_id, None)
+        # Drop the per-request queue so one entry does not leak per streamed
+        # request (and late messages find no queue -> safely ignored).
+        if hasattr(state, "_response_queues"):
+            state._response_queues.pop(req.request_id, None)
         state.metrics.finish(req.request_id)
         yield "data: [DONE]\n\n"
 
@@ -626,6 +685,9 @@ async def _stream_anthropic(
     loop = asyncio.get_event_loop()
     fut: asyncio.Future[GenerateComplete | GenerateError] = loop.create_future()
     state._pending[req.request_id] = fut
+    if not hasattr(state, "_response_queues"):
+        state._response_queues = {}
+    state._response_queues[req.request_id] = asyncio.Queue()
 
     await transport.put(req)
 
@@ -681,6 +743,8 @@ async def _stream_anthropic(
                     last_send = time.time()
     finally:
         state._pending.pop(req.request_id, None)
+        if hasattr(state, "_response_queues"):
+            state._response_queues.pop(req.request_id, None)
         state.metrics.finish(req.request_id)
         # Anthropic: message_stop, NOT [DONE]
         yield _sse_format({"type": "message_stop"}, event="message_stop")
@@ -702,10 +766,12 @@ async def _get_next_token(
     # per-request asyncio.Queue.
     q = getattr(state, "_response_queues", {}).get(request_id)
     if q is None:
-        # Create the queue on first access
+        # Create the queue on first access. Unbounded on purpose: a bounded
+        # queue with put_nowait (see _route_to_queue) would silently drop a
+        # terminal GenerateComplete when full, hanging the SSE stream forever.
         if not hasattr(state, "_response_queues"):
             state._response_queues = {}
-        q = asyncio.Queue(maxsize=256)
+        q = asyncio.Queue()
         state._response_queues[request_id] = q
     try:
         return await asyncio.wait_for(q.get(), timeout=0.1)
@@ -764,12 +830,17 @@ def route_response(
 
 
 def _route_to_queue(state: Any, msg: Any) -> None:
-    """Best-effort push to a streaming per-request queue."""
+    """Push to a streaming per-request queue.
+
+    Per-request queues are unbounded (see _get_next_token), so put_nowait
+    never raises and a terminal GenerateComplete/GenerateError can never be
+    dropped — a drop would have left the SSE client pinging forever.
+    """
     q = getattr(state, "_response_queues", {}).get(msg.request_id)
     if q is not None:
         try:
             q.put_nowait(msg)
-        except asyncio.QueueFull:
+        except asyncio.QueueFull:  # pragma: no cover — unbounded queues
             log.warning("Response queue full for request %s", msg.request_id)
 
 

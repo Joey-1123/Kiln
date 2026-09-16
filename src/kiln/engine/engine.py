@@ -12,6 +12,7 @@ CUDA.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -34,8 +35,11 @@ from kiln.engine.messages import (
     Transport,
 )
 from kiln.engine.moe_spec import MoESpec
+from kiln.engine.tool_calls import format_tools_prompt, parse_tool_calls
 
 log = logging.getLogger(__name__)
+
+_SENTINEL = object()  # stream-bridge end marker (never a real token pair)
 
 
 class Engine:
@@ -185,6 +189,15 @@ class Engine:
                 "support constrained decoding.",
             ))
             return
+        if req.tools and not (self._backend_info and self._backend_info.supports_tools):
+            # Fail closed: a requested tool call must never be silently dropped.
+            await self._eng.put(GenerateError(
+                request_id=req.request_id,
+                error_code="tools_unsupported",
+                error_message="Tool calling requested but the active backend does not "
+                "support the tool-calling protocol.",
+            ))
+            return
         try:
             self._scheduler.run({"request_id": req.request_id}, n_steps=1)
             if self._offload is not None:
@@ -231,38 +244,79 @@ class Engine:
                 fused_bias_add(t, t)
             except Exception:
                 pass
+        tool_calls = parse_tool_calls(text) if req.tools else None
         await self._eng.put(GenerateComplete(
             request_id=req.request_id,
             text=text,
-            finish_reason="stop",
+            finish_reason="tool_calls" if tool_calls else "stop",
+            tool_calls=tuple(tool_calls) if tool_calls else (),
         ))
 
     async def _handle_generate_stream(self, req: GenerateRequest) -> None:
-        """Streaming generation — yields TokenDelta messages."""
+        """Streaming generation — pumps TokenDelta messages as tokens are produced."""
         loop = asyncio.get_event_loop()
         prompt = self._messages_to_prompt(req)
 
-        def _stream_tokens() -> list[tuple[str, str | None]]:
-            return list(self._backend.generate_stream(
-                prompt,
-                max_tokens=req.max_tokens,
-                temperature=req.temperature,
-                top_p=req.top_p,
-                stop=req.stop,
-                grammar=req.grammar,
-            ))
+        # The backend generator is blocking (runs torch/ggml), so it must live
+        # off-loop. Feed an asyncio.Queue from the producer thread via
+        # call_soon_threadsafe — the first token reaches the gateway as soon as
+        # it is generated, not after the whole response is materialized.
+        queue: asyncio.Queue[object] = asyncio.Queue()
+        abort: list[Exception] = []
 
-        token_pairs = await loop.run_in_executor(None, _stream_tokens)
-        for token_text, finish_reason in token_pairs:
+        def _push(token_text: str, finish_reason: str | None) -> None:
+            loop.call_soon_threadsafe(
+                queue.put_nowait, (token_text, finish_reason)
+            )
+
+        def _produce() -> None:
+            try:
+                for token_text, finish_reason in self._backend.generate_stream(
+                    prompt,
+                    max_tokens=req.max_tokens,
+                    temperature=req.temperature,
+                    top_p=req.top_p,
+                    stop=req.stop,
+                    grammar=req.grammar,
+                ):
+                    _push(token_text, finish_reason)
+            except Exception as exc:  # noqa: BLE001 — forwarded to the engine loop
+                abort.append(exc)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, _SENTINEL)
+
+        loop.run_in_executor(None, _produce)
+        parts: list[str] = []
+        last_finish: str | None = None
+        while True:
+            item = await queue.get()
+            if item is _SENTINEL:
+                break
+            token_text, finish_reason = item  # type: ignore[misc]
+            parts.append(token_text)
+            if finish_reason is not None:
+                last_finish = finish_reason
             await self._eng.put(TokenDelta(
                 request_id=req.request_id,
                 token=token_text,
                 finish_reason=finish_reason,
             ))
+        if abort:
+            raise abort[0]
+        tool_calls = parse_tool_calls("".join(parts)) if req.tools else None
+        if tool_calls:
+            await self._eng.put(TokenDelta(
+                request_id=req.request_id,
+                token="",
+                finish_reason="tool_calls",
+                tool_calls=tuple(tool_calls),
+            ))
+            last_finish = "tool_calls"
         await self._eng.put(GenerateComplete(
             request_id=req.request_id,
             text="",
-            finish_reason="stop",
+            finish_reason=last_finish or "stop",
+            tool_calls=tuple(tool_calls) if tool_calls else (),
         ))
 
     async def _handle_health(self, req: HealthCheck) -> None:
@@ -300,7 +354,7 @@ class Engine:
             self._backend_info = info
         try:
             await loop.run_in_executor(
-                None, self._load_backend, req.model_path, req.backend, req.quantization
+                None, self._load_backend, req
             )
             await self._eng.put(ModelLoaded(
                 request_id=req.request_id,
@@ -315,24 +369,45 @@ class Engine:
                 error_message=str(exc),
             ))
 
-    def _load_backend(self, model_path: str, backend_hint: str, quantization: str = "none") -> None:
+    def _load_backend(self, req: LoadModelRequest) -> None:
         """Load a model into the appropriate backend (blocking).
 
         Dispatches on capability, not backend name, so the GPU backend class
         (device-agnostic via ``self._model.device``) serves both NVIDIA (cuda)
-        and AMD (roc) registrations.
+        and AMD (roc) registrations.  ``cpu_stream`` is a named exception: it
+        must not be caught by the generic ``supports_cpu`` branch (it is an
+        explicit opt-in, and its load signature takes streaming knobs).
         """
-        if self._backend_info is not None and self._backend_info.supports_gpu:
+        if self._backend_info is not None and self._backend_info.name == "cpu_stream":
+            from kiln.engine.backends.cpu_stream import CPUStreamBackend
+
+            b = CPUStreamBackend()
+            b.load_model(
+                req.model_path,
+                n_ctx=req.n_ctx or 2048,
+                tier="ram",
+                prefetch_depth=1 if not req.low_ram else 0,
+            )
+            self._backend = b
+        elif self._backend_info is not None and self._backend_info.supports_gpu:
             from kiln.engine.backends.cuda_native import CUDABackend
 
             b = CUDABackend()
-            b.load_model(model_path, quantization=quantization)
+            b.load_model(req.model_path, quantization=req.quantization)
             self._backend = b
         elif self._backend_info is not None and self._backend_info.supports_cpu:
             from kiln.engine.backends.llama_cpp import CPUBackend
 
             b = CPUBackend()
-            b.load_model(model_path)
+            b.load_model(
+                req.model_path,
+                n_ctx=req.n_ctx,
+                n_threads=req.n_threads,
+                n_batch=req.n_batch,
+                use_mmap=req.use_mmap,
+                use_mlock=req.use_mlock,
+                kv_cache_quant=req.kv_cache_quant,
+            )
             self._backend = b
         else:
             raise RuntimeError(f"Unknown backend: {self._backend_info}")
@@ -348,8 +423,24 @@ class Engine:
                 parts.append(f"<|user|>\n{msg.content}\n")
             elif msg.role == "assistant":
                 parts.append(f"<|assistant|>\n{msg.content}\n")
+                if msg.tool_calls:
+                    for tool_call in msg.tool_calls:
+                        fn = tool_call.get("function", {})
+                        parts.append(
+                            "<|function_call|>\n"
+                            + json.dumps(
+                                {
+                                    "name": fn.get("name", ""),
+                                    "arguments": fn.get("arguments", {}),
+                                },
+                                ensure_ascii=False,
+                            )
+                            + "\n"
+                        )
             elif msg.role == "tool":
                 parts.append(f"<|tool|>\n{msg.content}\n")
+        if req.tools:
+            parts.append(format_tools_prompt(req.tools))
         parts.append("<|assistant|>\n")
         return "".join(parts)
 

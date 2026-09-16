@@ -51,8 +51,15 @@ class DataConfig(BaseModel):
 
 
 class LoraConfig(BaseModel):
-    """LoRA adapter hyperparameters (rank, alpha, dropout)."""
-    r: int = Field(16, ge=1, le=256)
+    """LoRA adapter hyperparameters (rank, alpha, dropout).
+
+    Rank bounds are the superset of what the fish trainer schema allows:
+    ``r: 0`` is fish's first-class full-fine-tuning switch (#340) and ranks
+    above 256 are legal there, so the Kiln recipe schema must never reject a
+    rank the trainer accepts. Drift-proof contract: valid fish config ⇒ valid
+    recipe here.
+    """
+    r: int = Field(16, ge=0)
     alpha: int = Field(16, ge=1, le=512)
     dropout: float = Field(0.05, ge=0.0, lt=1.0)
 
@@ -96,10 +103,47 @@ class TrainingConfig(BaseModel):
 
 
 class ServeConfig(BaseModel):
-    """Serving host/port configuration."""
+    """Serving host/port configuration and CPU backend memory knobs."""
     host: str = Field("127.0.0.1", description="localhost bind by default (security default)")
     port: int = Field(8000, ge=1, le=65535)
     context_length: int = Field(4096, ge=256)
+    n_threads: int | None = Field(
+        None,
+        description="llama.cpp CPU threads (default: physical core count).",
+    )
+    n_batch: int | None = Field(
+        None,
+        description="llama.cpp prefill batch size (default: library default 512). "
+        "Lower values (128/256) cut the prefill scratch spike on low-RAM boxes.",
+    )
+    use_mmap: bool = Field(
+        True,
+        description="Memory-map the GGUF so the OS demand-pages weights (default). "
+        "Keeps a model larger than RAM running via page eviction.",
+    )
+    use_mlock: bool = Field(
+        False,
+        description="Pin all weights in RAM (opposite of low-RAM mode: never "
+        "false on a small box).",
+    )
+    kv_cache_quant: str = Field(
+        "f16",
+        description="KV cache dtype: 'f16' or 'q8_0' (halves KV RAM; "
+        "llama.cpp type_k/type_v).",
+    )
+    low_ram: bool = Field(
+        False,
+        description="Low-RAM serving profile: mmap on, mlock off, n_batch "
+        "128, q8_0 KV cache, and context_length clamped to the RAM fit.",
+    )
+    token: str | None = Field(
+        None,
+        description=(
+            "API token required via X-API-Token on every request except "
+            "/health, /docs, /openapi.json. Mandatory when binding a "
+            "non-loopback address."
+        ),
+    )
 
 
 class OutputConfig(BaseModel):

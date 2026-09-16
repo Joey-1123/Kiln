@@ -696,12 +696,14 @@ def _build_streamed_layer_class():
             use_checkpoint=True,
             quant_specs=None,
             codes=None,
+            prefetch_depth: int = 1,
         ):
             super().__init__()
             self.inner = inner
             self.idx = int(idx)
             self.pool = pool
             self.prefetcher = prefetcher
+            self.prefetch_depth = int(prefetch_depth)
             self.name_map = dict(name_map or {})
             self.use_checkpoint = bool(use_checkpoint)
             self.quant_specs = dict(quant_specs or {})
@@ -873,13 +875,27 @@ def _build_streamed_layer_class():
 
         def _body(self, hidden_states: Any, *args: Any, **kwargs: Any) -> Any:
             buffers = self.pool.wait(self.idx)
-            self.prefetcher.advance(self.idx)
-            return functional_call(
+            if self.prefetch_depth > 0:
+                # Prefetch: overlap the next layer's load with this compute.
+                self.prefetcher.advance(self.idx)
+                return functional_call(
+                    self.inner,
+                    self._substituted_weights(buffers),
+                    (hidden_states, *args),
+                    kwargs,
+                )
+            # Zero-prefetch (cpu_stream low-RAM): only issue the next layer's
+            # load AFTER this compute finishes, keeping a single layer
+            # resident. buffers stays 2 — dropping to 1 clobbers slots via
+            # slot_for = idx % n.
+            result = functional_call(
                 self.inner,
                 self._substituted_weights(buffers),
                 (hidden_states, *args),
                 kwargs,
             )
+            self.prefetcher.advance(self.idx)
+            return result
 
     return StreamedDecoderLayer
 
@@ -1645,8 +1661,14 @@ def install_streaming(
     console: Any = None,
     codes: Optional[Mapping[str, Any]] = None,
     tier: str = "ram",
+    prefetch_depth: int = 1,
 ) -> StreamRuntime:
-    """Wrap every decoder layer and wire the buffer pool + prefetch scheduler."""
+    """Wrap every decoder layer and wire the buffer pool + prefetch scheduler.
+
+    ``prefetch_depth=0`` moves the next-layer load to AFTER the current
+    compute (zero-prefetch): a single layer is resident at a time, at the cost
+    of a non-overlapped load on every layer switch.  ``buffers`` stays >= 2.
+    """
     import torch
 
     from kiln.fish.utils.layer_shard import QUANT_NF4
@@ -1758,6 +1780,7 @@ def install_streaming(
             layer_name_maps[idx],
             quant_specs=quant_specs,
             codes=codes,
+            prefetch_depth=prefetch_depth,
         )
 
     handle = owner.register_forward_pre_hook(lambda *_a, **_k: prefetcher.prime())
