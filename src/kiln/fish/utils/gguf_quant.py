@@ -317,8 +317,8 @@ _REQUIRES_IMATRIX: frozenset[str] = (
 
 
 def _enforce_under_cwd_and_no_symlink(path: str, field: str) -> str:
-    """Re-export shared helper from :mod:`kiln.fish.utils.paths`."""
-    from kiln.fish.utils.paths import enforce_under_cwd_and_no_symlink
+    """Re-export shared helper from :mod:`kiln.utils.paths`."""
+    from kiln.utils.paths import enforce_under_cwd_and_no_symlink
 
     return enforce_under_cwd_and_no_symlink(path, field)
 

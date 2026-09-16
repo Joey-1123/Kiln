@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from kiln.fish.monitoring.trace_logger import redact_value
-from kiln.fish.utils.paths import is_under_cwd
+from kiln.utils.paths import is_under_cwd
 
 logger = logging.getLogger(__name__)
 

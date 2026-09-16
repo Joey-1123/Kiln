@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Optional, Tuple
 
-from kiln.fish.utils.paths import enforce_under_cwd_and_no_symlink
+from kiln.utils.paths import enforce_under_cwd_and_no_symlink
 
 # torch is imported lazily inside every function that needs it (CLI-startup hot
 # path stays torch-free); tensor params/returns are left unannotated to keep the

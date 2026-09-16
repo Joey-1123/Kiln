@@ -442,7 +442,7 @@ def resolve_cache_dir(cache_dir: Optional[str] = None) -> str:
     default — an env var is operator config, not API input). The chosen dir
     is created.
     """
-    from kiln.fish.utils.paths import is_under
+    from kiln.utils.paths import is_under
 
     if cache_dir is not None:
         chosen = os.path.realpath(os.path.expanduser(str(cache_dir)))

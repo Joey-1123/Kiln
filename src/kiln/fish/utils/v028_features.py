@@ -171,7 +171,7 @@ def activation_offloading_context(
     ``output_dir`` is outside the current working directory.
     """
     from kiln.fish.utils.activation_offload import offload_context
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     save_dir: Optional[str] = None
     mode = getattr(tcfg, "activation_offloading", None)

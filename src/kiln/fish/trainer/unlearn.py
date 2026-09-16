@@ -43,7 +43,7 @@ _DEFAULT_BETA = 0.1
 
 def _validated_output_dir(output_dir: str) -> str:
     """Reject an output dir outside cwd or pointing at a symlink (TOCTOU)."""
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     if not isinstance(output_dir, str) or not output_dir:
         raise ValueError("output dir must be a non-empty string")
@@ -63,7 +63,7 @@ def _load_unlearn_rows(path: str) -> List[Tuple[str, str]]:
     completion}``, ``{prompt, target}``, or ``{text}`` (whole text as target
     with an empty prompt). Skips malformed / empty rows. Cwd-contained.
     """
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     if not isinstance(path, str) or not path:
         raise ValueError("forget_set / retain_set path must be a non-empty string")

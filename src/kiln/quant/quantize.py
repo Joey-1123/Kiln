@@ -4,7 +4,7 @@ Control plane is torch-free: :class:`QuantJob` is validated without importing
 torch.  The actual quantization runs in :func:`_run_quantize`, which lazy-imports
 torch/transformers/auto-gptq/auto-awq only when executing.
 
-Per the reference best-practice (Soup/FreeToken/colibri): a produced quant must be
+Per the reference best-practice (production inference engines): a produced quant must be
 independently verified, never trusted — the B5 serve load path + parity oracle gate
 that (see tests).  Calibration data is required, never guessed.
 """

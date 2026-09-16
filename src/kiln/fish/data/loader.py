@@ -14,7 +14,7 @@ from kiln.fish.data.formats import (
     is_audio_format,
     is_vision_format,
 )
-from kiln.fish.utils.paths import is_under_cwd
+from kiln.utils.paths import is_under_cwd
 
 console = Console()
 
@@ -214,7 +214,7 @@ def load_dataset(data_config: DataConfig) -> dict:
     - HuggingFace dataset names (auto-detected if no file extension)
     - Remote fsspec URIs (s3://, gs://, gcs://, az://, abfs://, abfss://, oci://) — v0.53.8 #85
     - A list of >= 2 local files combined via data.interleave — #443. Schema
-      validation (SoupConfig._validate_interleave_compat) already guarantees
+      validation (FishConfig._validate_interleave_compat) already guarantees
       data.interleave is set and every entry is a local file path whenever
       data.train is a list, so this branch never has to re-check that.
     """
@@ -370,10 +370,10 @@ def _load_interleaved_local_datasets(train_paths: list[str], data_config: DataCo
 
     spec = parse_interleave(data_config.interleave, num_datasets=len(train_paths))
     if spec is None:
-        # Defence-in-depth only: SoupConfig._validate_interleave_compat
+        # Defence-in-depth only: FishConfig._validate_interleave_compat
         # already requires data.interleave whenever data.train is a list,
         # so a caller only reaches here via a hand-built DataConfig that
-        # skipped SoupConfig validation.
+        # skipped FishConfig validation.
         raise ValueError("data.train is a list but data.interleave is not set")
 
     per_dataset_rows = [_load_one_local_dataset(p, data_config) for p in train_paths]
@@ -394,7 +394,7 @@ def _validate_vision_images(data: list[dict], image_dir: Path) -> list[dict]:
     to ``PIL.Image.open``. Mirrors :func:`_validate_audio_files` (the sibling
     audio path got this fix in v0.71.32; the vision path was missed).
     """
-    from kiln.fish.utils.paths import is_under
+    from kiln.utils.paths import is_under
 
     valid = []
     missing = 0
@@ -431,7 +431,7 @@ def _validate_audio_files(data: list[dict], audio_dir: Path) -> list[dict]:
     Resolves relative paths against audio_dir. Rejects path traversal.
     """
     valid = []
-    from kiln.fish.utils.paths import is_under
+    from kiln.utils.paths import is_under
 
     missing = 0
     traversal = 0

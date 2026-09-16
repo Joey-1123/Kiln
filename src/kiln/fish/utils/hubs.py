@@ -268,7 +268,7 @@ def _validate_local_path(value: str, *, field: str) -> str:
     every other path-accepting helper since v0.26.0. Rejects bool BEFORE
     `isinstance(str)` (matches v0.30.0 ``Candidate`` policy).
     """
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     if isinstance(value, bool):
         raise TypeError(f"{field} must not be bool, got {value!r}")
@@ -683,7 +683,7 @@ def prefetch_model_from_hub(
     import os
     import re
 
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     canonical = validate_hub_name(hub)
     if canonical == "hf":

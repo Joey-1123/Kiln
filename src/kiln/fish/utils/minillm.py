@@ -533,7 +533,7 @@ class _MiniLLMCallback_body:  # type: ignore[misc, valid-type]  # noqa: N801
             or self.tokenizer is None
         ):
             return None
-        from kiln.fish.utils.paths import enforce_under_cwd_and_no_symlink
+        from kiln.utils.paths import enforce_under_cwd_and_no_symlink
 
         # cwd-containment + TOCTOU symlink rejection (security review fix —
         # mirrors v0.53.7 / v0.65 reader policy; was a bare is_under_cwd).

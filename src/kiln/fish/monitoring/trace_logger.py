@@ -9,7 +9,7 @@ exceeds the cap, it is renamed ``<path>.1`` (one backup retained) and a
 new active file is started. The writer is thread-safe — FastAPI runs
 sync handlers in a threadpool, and the request log is shared.
 
-Path containment via shared :func:`kiln.fish.utils.paths.is_under_cwd`
+Path containment via shared :func:`kiln.utils.paths.is_under_cwd`
 prevents ``--trace-log /etc/cron.d/x`` writes (mirrors v0.30.0 / v0.32.0
 policy).
 
@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from kiln.fish.utils.paths import is_under_cwd
+from kiln.utils.paths import is_under_cwd
 
 # Mirror v0.34.0 crash.py policy: redact common secret shapes BEFORE writing
 # request/response strings to disk. Operators frequently embed tokens in

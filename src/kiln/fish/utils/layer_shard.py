@@ -273,7 +273,7 @@ def resolve_shard_dir(model: str, cache_dir: Optional[str] = None) -> str:
     characters or escapes ``$HOME`` / ``$CWD`` / ``$TMPDIR`` — silently, because
     an env var is operator config, not API input (mirrors spectrum_scan).
     """
-    from kiln.fish.utils.paths import is_under
+    from kiln.utils.paths import is_under
 
     slug = model_slug(model)
     root: str = _resolve_cache_root(cache_dir, is_under)
@@ -363,7 +363,7 @@ def _validate_out_dir(out_dir: str) -> str:
     $HOME / $CWD / $TMPDIR — the same bound ``resolve_shard_dir`` applies, but
     enforced here so a direct caller cannot bypass it.
     """
-    from kiln.fish.utils.paths import is_under
+    from kiln.utils.paths import is_under
 
     if any(ord(ch) < 0x20 for ch in out_dir):
         raise ValueError("shard output directory must not contain control characters")

@@ -1805,7 +1805,7 @@ class SFTTrainerWrapper(StreamingSetupMixin):
         # Activation offloading (v0.28.0) — wrap train() so saved-tensor hooks
         # are active only during training (and removed afterwards).
         from kiln.fish.utils.activation_offload import offload_context
-        from kiln.fish.utils.paths import is_under_cwd
+        from kiln.utils.paths import is_under_cwd
 
         tcfg = self.config.training
         offload_save_dir: Optional[str] = None

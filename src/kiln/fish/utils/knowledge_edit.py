@@ -367,7 +367,7 @@ def _save_edited_model(model: object, tokenizer: object, output_dir: str) -> str
     import os
     import stat
 
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     if not isinstance(output_dir, str) or not output_dir:
         raise ValueError("output_dir must be a non-empty string")

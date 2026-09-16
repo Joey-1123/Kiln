@@ -637,7 +637,7 @@ class DataConfig(BaseModel):
         # Schema-level containment via shared `is_under_cwd` (os.path.realpath
         # + commonpath). Rejects arbitrary system paths at config load so a
         # crafted fish.yaml fails fast instead of at first filesystem read.
-        from kiln.fish.utils.paths import is_under_cwd
+        from kiln.utils.paths import is_under_cwd
 
         if not is_under_cwd(value):
             raise ValueError(

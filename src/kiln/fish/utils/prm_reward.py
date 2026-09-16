@@ -379,7 +379,7 @@ def build_prm_reward_fn(
     from rich.console import Console
     from rich.markup import escape
 
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     console = Console()
     prm_path = tcfg.prm_reward

@@ -18,7 +18,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator
 
 from kiln.fish import __version__
-from kiln.fish.utils.paths import atomic_write_text, is_under_cwd
+from kiln.utils.paths import atomic_write_text, is_under_cwd
 
 logger = logging.getLogger(__name__)
 

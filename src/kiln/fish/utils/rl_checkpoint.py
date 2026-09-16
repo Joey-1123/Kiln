@@ -277,7 +277,7 @@ class _RLCheckpointCallback_body:  # type: ignore[misc, valid-type]  # noqa: N80
         # stay under cwd (security review LOW). is_under_cwd is realpath-based
         # so it works before the dir exists; the per-file atomic_write_text on
         # the manifest adds the symlink-rejection at write time.
-        from kiln.fish.utils.paths import is_under_cwd
+        from kiln.utils.paths import is_under_cwd
 
         if not is_under_cwd(self.output_dir):
             raise ValueError("output_dir must stay under the current directory")
@@ -304,7 +304,7 @@ class _RLCheckpointCallback_body:  # type: ignore[misc, valid-type]  # noqa: N80
         """
         import os
 
-        from kiln.fish.utils.paths import atomic_write_text
+        from kiln.utils.paths import atomic_write_text
 
         root = self._ckpt_root()
         ckpt_dir = os.path.join(root, f"step-{int(step)}")

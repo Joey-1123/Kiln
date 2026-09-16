@@ -226,7 +226,7 @@ def save_codebook(codebook: GraceCodebook, output_dir: str) -> str:
 
     Returns the path of the written JSON file.
     """
-    from kiln.fish.utils.paths import atomic_write_text, is_under_cwd
+    from kiln.utils.paths import atomic_write_text, is_under_cwd
 
     if not isinstance(codebook, GraceCodebook):
         raise TypeError("codebook must be a GraceCodebook")
@@ -252,7 +252,7 @@ def load_codebook(output_dir: str) -> GraceCodebook:
     """Load a codebook JSON from ``output_dir`` (cwd-contained, symlink-safe)."""
     import stat
 
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     if not isinstance(output_dir, str) or not output_dir:
         raise ValueError("output_dir must be a non-empty string")
@@ -423,7 +423,7 @@ def apply_grace_edit(
     cfg = GraceCodebookConfig(size=MAX_CODEBOOK_SIZE, dim=hidden_dim)
     codebook: Optional[GraceCodebook] = None
     if output_dir is not None:
-        from kiln.fish.utils.paths import is_under_cwd
+        from kiln.utils.paths import is_under_cwd
 
         if is_under_cwd(output_dir) and os.path.isfile(
             os.path.join(output_dir, _CODEBOOK_FILENAME)

@@ -507,7 +507,7 @@ class _FishTrainerCallback_body:  # noqa: N801
         # autopilot / cans policy). Caller's output_dir is already validated
         # by FishConfig but args.output_dir from raw HF TrainingArguments is
         # not — defence-in-depth.
-        from kiln.fish.utils.paths import is_under_cwd
+        from kiln.utils.paths import is_under_cwd
         if not is_under_cwd(out_dir):
             logger.warning(
                 "spike_recovery hint skipped: output_dir %s is outside cwd",

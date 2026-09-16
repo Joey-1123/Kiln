@@ -524,7 +524,7 @@ def load_pretokenized_dataset(
     """
     import stat as _stat
 
-    from kiln.fish.utils.paths import is_under_cwd
+    from kiln.utils.paths import is_under_cwd
 
     if not isinstance(tokenized_path, str):
         raise TypeError("tokenized_path must be a string")

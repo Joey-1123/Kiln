@@ -6,7 +6,7 @@ is resolved lazily inside :func:`resolve_load_quant_config` /
 :func:`resolve_training_quant_config`, which import torch/transformers only when a
 model is actually being loaded or trained.
 
-Per the reference best-practice (Soup/FreeToken/colibri): the machinery stays
+Per the reference best-practice (production inference engines): the machinery stays
 format-agnostic and never trusts a quant — correctness is gated independently by the
 parity oracle.
 """
