@@ -132,7 +132,10 @@ class CPUBackend:
         self._model_path = model_path
         log.info("Model loaded: %s", model_path)
 
-    def generate(
+    def generate(self, prompt: str, **kwargs: Any) -> str:
+        return self.generate_with_usage(prompt, **kwargs)["choices"][0]["text"]
+
+    def generate_with_usage(
         self,
         prompt: str,
         *,
@@ -141,8 +144,7 @@ class CPUBackend:
         top_p: float = 1.0,
         stop: tuple[str, ...] = (),
         grammar: str = "",
-    ) -> str:
-        """Generate text from a prompt (non-streaming)."""
+    ) -> dict[str, Any]:
         if self._llm is None:
             raise RuntimeError("No model loaded")
 
@@ -158,7 +160,7 @@ class CPUBackend:
             top_p=top_p,
             stop=list(stop) if stop else None,
         )
-        return result["choices"][0]["text"]
+        return result
 
     def generate_stream(
         self,

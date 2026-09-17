@@ -35,7 +35,7 @@ class BenchmarkResult:
     backend: str
     model: str
     requests: int
-    avg_ttft: float
+    avg_ttft: float | None
     avg_tokens_per_second: float
     memory: MemoryBars
     total_seconds: float
@@ -145,7 +145,7 @@ async def _load_model(
 async def _run_single(
     client: httpx.AsyncClient, max_tokens: int
 ) -> tuple[float, int]:
-    """Run one non-streaming chat completion; return (elapsed_s, output_tokens)."""
+    """Run one non-streaming chat completion; return (elapsed_s, completion_tokens)."""
     started = time.monotonic()
     resp = await client.post(
         "/v1/chat/completions",
@@ -160,8 +160,13 @@ async def _run_single(
     if resp.status_code != 200:
         raise RuntimeError(f"benchmark request failed: HTTP {resp.status_code}: {resp.text}")
     body = resp.json()
-    text = body["choices"][0]["message"]["content"] or ""
-    return elapsed, len(text.split())
+    completion_tokens = (body.get("usage") or {}).get("completion_tokens")
+    if type(completion_tokens) is not int or completion_tokens <= 0:
+        raise RuntimeError(
+            "benchmark requires usage.completion_tokens in the response "
+            "(engine must populate GenerateComplete.usage_completion_tokens)"
+        )
+    return elapsed, completion_tokens
 
 
 async def run_benchmark(
@@ -224,17 +229,13 @@ async def run_benchmark(
                 transport=ASGITransport(app=app), base_url="http://bench"
             ) as client:
                 t0 = time.monotonic()
-                first_token_total = 0.0
-                first_count = 0
                 tokens_total = 0
                 for _ in range(requests):
-                    elapsed, out_tokens = await asyncio.wait_for(
+                    _, out_tokens = await asyncio.wait_for(
                         _run_single(client, max_tokens),
                         timeout=max(300.0, max_tokens * 30.0),
                     )
                     tokens_total += out_tokens
-                    first_token_total += elapsed
-                    first_count += 1
                 total_seconds = time.monotonic() - t0
         finally:
             listener.cancel()
@@ -253,7 +254,7 @@ async def run_benchmark(
             registered_experts=int(m.get("registered_experts", 0)),
             phase=m.get("phase", ""),
         )
-        avg_ttft = first_token_total / first_count if first_count else 0.0
+        avg_ttft = None
         avg_tokens_per_second = tokens_total / total_seconds if total_seconds else 0.0
 
         # Capture RSS for cpu-backed runs (no GPU memory bars available).

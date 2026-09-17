@@ -31,6 +31,66 @@ def _result() -> BenchmarkResult:
     )
 
 
+async def test_request_counts_usage_not_words():
+    import httpx
+
+    from kiln.benchmarks.driver import _run_single
+
+    def respond(request):
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": "oneword"}}],
+            "usage": {"completion_tokens": 17},
+        })
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(respond), base_url="http://bench"
+    ) as client:
+        elapsed, tokens = await _run_single(client, 32)
+    assert tokens == 17
+    assert elapsed >= 0
+
+
+@pytest.mark.parametrize("count", [None, 0, -1, True, "17", 1.5])
+async def test_request_rejects_unusable_token_usage(count):
+    import httpx
+
+    from kiln.benchmarks.driver import _run_single
+
+    def respond(request):
+        return httpx.Response(200, json={"usage": {"completion_tokens": count}})
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(respond), base_url="http://bench"
+    ) as client:
+        with pytest.raises(RuntimeError, match="usage.completion_tokens"):
+            await _run_single(client, 32)
+
+
+async def test_request_preserves_http_failure():
+    import httpx
+
+    from kiln.benchmarks.driver import _run_single
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(500, text="failed")),
+        base_url="http://bench",
+    ) as client:
+        with pytest.raises(RuntimeError, match="HTTP 500"):
+            await _run_single(client, 32)
+
+
+def test_unavailable_ttft_is_not_response_latency():
+    from dataclasses import replace
+
+    result = replace(_result(), avg_ttft=None)
+    assert as_dict(result)["avg_ttft_s"] is None
+    console = report_mod.Console(record=True, width=120)
+    report_mod.print_report(result, console=console)
+    rendered = console.export_text()
+    assert "N/A (non-streaming)" in rendered
+    assert "End-to-end tokens/s" in rendered
+
+
 def test_as_dict_round_trip():
     """Should serialize a result into a plain dict with expected keys."""
     data = as_dict(_result())

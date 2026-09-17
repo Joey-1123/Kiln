@@ -223,9 +223,10 @@ class Engine:
     async def _handle_generate_sync(self, req: GenerateRequest) -> None:
         """Non-streaming generation."""
         loop = asyncio.get_event_loop()
-        text = await loop.run_in_executor(
+        generate = getattr(self._backend, "generate_with_usage", self._backend.generate)
+        result = await loop.run_in_executor(
             None,
-            lambda: self._backend.generate(
+            lambda: generate(
                 self._messages_to_prompt(req),
                 max_tokens=req.max_tokens,
                 temperature=req.temperature,
@@ -234,6 +235,10 @@ class Engine:
                 grammar=req.grammar,
             ),
         )
+        usage = result.get("usage", {}) if isinstance(result, dict) else {}
+        choice = result["choices"][0] if isinstance(result, dict) else {}
+        text = choice.get("text") or (result if not isinstance(result, dict) else "")
+        finish_reason = choice.get("finish_reason") or "stop"
         if self._backend_info and self._backend_info.supports_triton:
             try:
                 import torch
@@ -248,7 +253,9 @@ class Engine:
         await self._eng.put(GenerateComplete(
             request_id=req.request_id,
             text=text,
-            finish_reason="tool_calls" if tool_calls else "stop",
+            finish_reason="tool_calls" if tool_calls else (finish_reason or "stop"),
+            usage_prompt_tokens=usage.get("prompt_tokens", 0),
+            usage_completion_tokens=usage.get("completion_tokens", 0),
             tool_calls=tuple(tool_calls) if tool_calls else (),
         ))
 

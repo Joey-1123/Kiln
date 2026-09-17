@@ -21,8 +21,9 @@ def print_report(result: BenchmarkResult, console: Console | None = None) -> Non
     table.add_row("Backend", result.backend)
     table.add_row("Model", result.model)
     table.add_row("Requests", str(result.requests))
-    table.add_row("Avg TTFT (s)", f"{result.avg_ttft:.4f}")
-    table.add_row("Avg tokens/s", f"{result.avg_tokens_per_second:.2f}")
+    ttft = f"{result.avg_ttft:.4f}" if result.avg_ttft is not None else "N/A (non-streaming)"
+    table.add_row("Avg TTFT (s)", ttft)
+    table.add_row("End-to-end tokens/s", f"{result.avg_tokens_per_second:.2f}")
     table.add_row("Wall time (s)", f"{result.total_seconds:.2f}")
 
     if result.load_knobs:
