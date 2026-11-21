@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { kiln } from "./api";
 
 type Health = { status: string; model_loaded: boolean; backend: string } | null;
-type Metrics = { avg_ttft: number; avg_tokens_per_second: number; requests: number } | null;
+type Metrics = { avg_ttft: number | null; avg_tokens_per_second: number; requests: number } | null;
 
 export function App() {
   const [health, setHealth] = useState<Health>(null);
@@ -60,7 +60,7 @@ export function App() {
         </div>
         <div className="card">
           <h3>TTFT (avg)</h3>
-          <p>{(metrics?.avg_ttft ?? 0).toFixed(2)} s</p>
+          <p>{metrics?.avg_ttft == null ? "N/A" : `${metrics.avg_ttft.toFixed(2)} s`}</p>
         </div>
         <div className="card">
           <h3>Throughput</h3>

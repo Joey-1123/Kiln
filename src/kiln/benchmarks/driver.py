@@ -254,7 +254,7 @@ async def run_benchmark(
             registered_experts=int(m.get("registered_experts", 0)),
             phase=m.get("phase", ""),
         )
-        avg_ttft = None
+        avg_ttft = m.get("avg_ttft")
         avg_tokens_per_second = tokens_total / total_seconds if total_seconds else 0.0
 
         # Capture RSS for cpu-backed runs (no GPU memory bars available).

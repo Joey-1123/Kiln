@@ -1,10 +1,11 @@
 """Tests for engine.gateway — testable pieces without a running engine."""
 
 import asyncio
+from types import SimpleNamespace
 
 from httpx import ASGITransport, AsyncClient
 
-from kiln.engine.gateway import _sse_format, create_gateway, route_response
+from kiln.engine.gateway import _auto_load, _sse_format, create_gateway, route_response
 from kiln.engine.messages import (
     CacheRebuildRequest,
     CacheRebuildResponse,
@@ -869,3 +870,81 @@ class TestToolDispatch:
         tool_msg = [m for m in req.messages if m.role == "tool"][0]
         assert tool_msg.tool_call_id == "c1"
         assert tool_msg.content == '{"temp": 18}'
+
+
+class TestNonStreamingMetrics:
+    async def test_non_streaming_chat_records_ttft(self):
+        req_t = QueueTransport(maxsize=4)
+        resp_t = QueueTransport(maxsize=4)
+        app = create_gateway(transport=req_t, response_transport=resp_t, model_name="m")
+
+        async def engine() -> None:
+            while True:
+                msg = await req_t.get()
+                if isinstance(msg, GenerateRequest):
+                    await asyncio.sleep(0.01)
+                    await resp_t.put(GenerateComplete(
+                        request_id=msg.request_id,
+                        text="answer",
+                        finish_reason="stop",
+                        usage_prompt_tokens=2,
+                        usage_completion_tokens=4,
+                    ))
+
+        from kiln.engine.gateway import _response_loop
+
+        task = asyncio.create_task(engine())
+        listener = asyncio.create_task(_response_loop(resp_t, app.state))
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+                r = await asyncio.wait_for(
+                    c.post("/v1/chat/completions",
+                           json={"messages": [{"role": "user", "content": "hi"}]}),
+                    timeout=10,
+                )
+                assert r.status_code == 200
+                summary = (await c.get("/v1/metrics")).json()
+        finally:
+            task.cancel()
+            listener.cancel()
+
+        assert summary["requests"] == 1.0
+        assert summary["avg_ttft"] is not None
+        assert summary["avg_ttft"] > 0
+        assert summary["avg_tokens_per_second"] > 0
+
+
+class TestAutoLoad:
+    def test_serve_help_exposes_opt_out(self):
+        from typer.testing import CliRunner
+
+        from kiln.cli import app
+
+        result = CliRunner().invoke(app, ["serve", "--help"])
+        assert result.exit_code == 0
+        assert "--no-auto-load" in result.stdout
+
+    async def test_auto_load_enqueues_model_and_resolves(self):
+        class _Transport:
+            def __init__(self):
+                self.msg = None
+
+            async def put(self, msg):
+                self.msg = msg
+
+        transport = _Transport()
+        state = SimpleNamespace(transport=transport, _pending={})
+        req = LoadModelRequest(request_id="original", model_path="/model", backend="cpu")
+
+        task = asyncio.create_task(_auto_load(req, state))
+        await asyncio.sleep(0)
+        assert transport.msg is not None
+        assert transport.msg.model_path == "/model"
+        assert transport.msg.backend == "cpu"
+        request_id = transport.msg.request_id
+        assert request_id in state._pending
+        state._pending[request_id].set_result(
+            ModelLoaded(request_id=request_id, model_path="/model", backend="cpu")
+        )
+        await asyncio.wait_for(task, timeout=2)
+        assert request_id not in state._pending

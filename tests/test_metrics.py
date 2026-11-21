@@ -27,7 +27,32 @@ def test_ttft_and_tps():
 
 
 def test_summarise_empty():
-    assert summarise([])["requests"] == 0.0
+    summary = summarise([])
+    assert summary["requests"] == 0.0
+    assert summary["avg_ttft"] is None
+
+
+def test_non_streaming_tokens_use_full_latency_for_tps():
+    mc, ticks, _ = _make()
+    mc.start("r1")
+    ticks[0] = 2.0
+    for _ in range(4):
+        mc.token("r1")
+    ticks[0] = 2.0
+    mc.finish("r1")
+    rec = mc.get("r1")
+    assert rec.ttft == 2.0
+    assert rec.tokens_per_second == 2.0
+
+
+def test_summarise_with_tokens_reports_ttft():
+    mc, ticks, _ = _make()
+    mc.start("r1")
+    ticks[0] = 0.5
+    mc.token("r1")
+    ticks[0] = 1.0
+    mc.finish("r1")
+    assert summarise(mc.snapshot())["avg_ttft"] == 0.5
 
 
 def test_summarise_without_memory_keeps_stable_shape():

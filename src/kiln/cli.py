@@ -484,6 +484,13 @@ def serve(
             help="Require this X-API-Token (env: KILN_API_TOKEN) for non-loopback binds.",
         ),
     ] = None,
+    auto_load: Annotated[
+        bool,
+        typer.Option(
+            "--auto-load/--no-auto-load",
+            help="Load --model at startup instead of waiting for POST /v1/load.",
+        ),
+    ] = True,
 ) -> None:
     """Start the OpenAI/Anthropic-compatible API server."""
     import asyncio
@@ -645,6 +652,17 @@ def serve(
 
     model_name = model or "default"
 
+    auto_load_req = None
+    if model and auto_load:
+        from dataclasses import replace
+
+        from kiln.engine.messages import LoadModelRequest as LoadReq
+
+        base_req = load_defaults or LoadReq(model_path="")
+        auto_load_req = replace(base_req, model_path=model)
+        if backend != "auto":
+            auto_load_req = replace(auto_load_req, backend=backend)
+
     # Security default: a server bound to a non-loopback interface MUST be
     # protected by a token, or it is just an open sidecar for model uploads.
     if api_token is None:
@@ -681,6 +699,7 @@ def serve(
             api_token=api_token,
             response_transport=link.gateway_from_engine,
             load_defaults=load_defaults,
+            auto_load=auto_load_req,
         )
         supervisor_cfg = SupervisorConfig(engine_cmd=engine_cmd)
         supervisor_obj = Supervisor(supervisor_cfg)
@@ -724,6 +743,7 @@ def serve(
             response_transport=link.gateway_from_engine,
             offload_stats=_offload_bars(engine),
             load_defaults=load_defaults,
+            auto_load=auto_load_req,
         )
     else:
         engine_out = QueueTransport()  # engine → gateway
@@ -737,6 +757,7 @@ def serve(
             response_transport=engine_out,
             offload_stats=_offload_bars(engine),
             load_defaults=load_defaults,
+            auto_load=auto_load_req,
         )
 
     console.print(f"[green]Kiln server starting on {host}:{port}[/green]")

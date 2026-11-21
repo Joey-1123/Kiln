@@ -54,6 +54,9 @@ class RequestMetrics:
             return None
         span = self.finished_at - self.first_token_at
         if span <= 0:
+            # Non-streaming requests report all tokens at response arrival.
+            span = self.finished_at - self.started_at
+        if span <= 0:
             return None
         return self.token_count / span
 
@@ -106,7 +109,7 @@ def summarise(records: list[RequestMetrics], memory: MemoryBars | None = None) -
     tps = [r.tokens_per_second for r in records if r.tokens_per_second is not None]
     mem = memory or MemoryBars()
     return {
-        "avg_ttft": sum(ttfts) / len(ttfts) if ttfts else 0.0,
+        "avg_ttft": sum(ttfts) / len(ttfts) if ttfts else None,
         "avg_tokens_per_second": sum(tps) / len(tps) if tps else 0.0,
         "requests": float(len(records)),
         "gpu_used_bytes": float(mem.gpu_used_bytes),

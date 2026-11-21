@@ -18,6 +18,7 @@ import json
 import logging
 import time
 import uuid
+from dataclasses import replace
 from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException, Request
@@ -203,6 +204,7 @@ def create_gateway(
     response_transport: Transport | None = None,
     offload_stats: Callable[[], MemoryBars] | None = None,
     load_defaults: LoadModelRequest | None = None,
+    auto_load: LoadModelRequest | None = None,
 ) -> FastAPI:
     """Create the FastAPI gateway app.
 
@@ -225,6 +227,9 @@ def create_gateway(
         Default backing knobs for POST /v1/load (e.g. a low-RAM profile from
         ``kiln serve --low-ram``). Request-body values win, so clients can
         still override per-load.
+    auto_load : LoadModelRequest | None
+        When set, issue this load request once at startup so ``kiln serve
+        --model`` is ready to chat without a separate POST /v1/load.
     """
     app = FastAPI(
         title="Kiln",
@@ -485,6 +490,8 @@ def create_gateway(
                     status_code=500,
                     content={"error": {"code": resp.error_code, "message": resp.error_message}},
                 )
+            for _ in range(resp.usage_completion_tokens):
+                app.state.metrics.token(req_id)
             return OpenAIChatResponse(
                 id=f"chatcmpl-{req_id}",
                 created=int(time.time()),
@@ -557,6 +564,8 @@ def create_gateway(
                     "error": {"type": "api_error", "message": resp.error_message},
                 }
                 return JSONResponse(status_code=500, content=err_detail)
+            for _ in range(resp.usage_completion_tokens):
+                app.state.metrics.token(req_id)
             return AnthropicResponse(
                 id=f"msg_{req_id}",
                 model=body.model or app.state.model_name,
@@ -584,6 +593,8 @@ def create_gateway(
     async def _start_response_listener() -> None:
         """Background task that listens for engine responses."""
         asyncio.create_task(_response_loop(app.state._response_transport, app.state))
+        if auto_load is not None:
+            asyncio.create_task(_auto_load(auto_load, app.state))
 
     return app
 
@@ -864,3 +875,21 @@ async def _response_loop(transport: Transport, state: Any) -> None:
             break
         except Exception:
             log.exception("Error in response loop")
+
+
+async def _auto_load(req: LoadModelRequest, state: Any) -> None:
+    """Load ``--model`` once at startup using the existing response loop."""
+    req_id = f"auto-load-{uuid.uuid4()}"
+    fut: asyncio.Future = asyncio.get_event_loop().create_future()
+    state._pending[req_id] = fut
+    try:
+        await state.transport.put(replace(req, request_id=req_id))
+        resp = await asyncio.wait_for(fut, timeout=300.0)
+        if isinstance(resp, GenerateError):
+            log.error("auto-load failed: %s: %s", resp.error_code, resp.error_message)
+        else:
+            log.info("auto-loaded backend=%s model=%s", resp.backend, resp.model_path)
+    except asyncio.TimeoutError:
+        log.error("auto-load timed out for %s", req.model_path)
+    finally:
+        state._pending.pop(req_id, None)
