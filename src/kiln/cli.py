@@ -916,7 +916,7 @@ def doctor(
 
     if json_output:
         import json as json_mod
-        console.print(json_mod.dumps(report.to_dict(), indent=2))
+        console.print(json_mod.dumps(report.to_dict(), indent=2), soft_wrap=True)
     else:
         _print_doctor_report(report)
 
@@ -978,7 +978,7 @@ def plan(
 
     if json_output:
         import json as json_mod
-        console.print(json_mod.dumps(result.to_dict(), indent=2))
+        console.print(json_mod.dumps(result.to_dict(), indent=2), soft_wrap=True)
     else:
         console.print(format_plan(result))
 

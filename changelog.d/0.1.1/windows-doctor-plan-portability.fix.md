@@ -16,6 +16,10 @@ longer reported as having no GPU. CIM AdapterRAM is treated as a lower bound
 for VRAM because it underreports on modern cards, and is rounded up to whole
 GiB so a card reporting 4095 MiB is not misclassified as sub-4 GB.
 
+`--json` output from `kiln doctor` and `kiln plan` is no longer wrapped by
+Rich at the terminal width, so `json.loads` can consume it directly. A CLI
+contract test covers both commands.
+
 Two tests were also made Windows-safe: the bitsandbytes config test now skips
 when bnb is absent (the extra excludes it on Windows), and a path assertion
 compares `Path` values instead of POSIX separator strings.
