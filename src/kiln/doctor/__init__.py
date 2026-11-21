@@ -178,9 +178,13 @@ def _check_llama_cpp() -> CheckResult:
             id="llama_cpp", status="pass",
             summary=f"{base}",
         )
+    import shutil
+
+    missing = [tool for tool in ("git", "cmake") if shutil.which(tool) is None]
+    note = f"; missing build tools: {', '.join(missing)}" if missing else ""
     return CheckResult(
         id="llama_cpp", status="warn",
-        summary=f"cloned at {base} but not built",
+        summary=f"cloned at {base} but not built{note}",
     )
 
 

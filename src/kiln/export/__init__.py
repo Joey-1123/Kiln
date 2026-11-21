@@ -14,6 +14,9 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from kiln.utils.errors import KilnError
+from kiln.utils.exitcodes import RUNTIME
+
 _KILN_DIR = Path.home() / ".kiln"
 _LLAMA_CPP_DIR = _KILN_DIR / "llama.cpp"
 _LLAMA_CPP_TAG = "b5270"
@@ -43,16 +46,41 @@ def list_quantizations() -> list[str]:
     return list(_QUANT_PROFILES.keys())
 
 
+def _require_tool(name: str) -> None:
+    """Fail with an actionable error when an external build tool is absent."""
+    if shutil.which(name) is not None:
+        return
+    raise KilnError(
+        f"{name} not found; cannot build llama.cpp for GGUF export.",
+        hint=(
+            f"Install {name} and a C++ toolchain, or pass --llama-cpp-dir "
+            "pointing to an already-built llama.cpp."
+        ),
+        exit_code=RUNTIME,
+    )
+
+
 def _ensure_llama_cpp() -> Path:
     """Clone or update llama.cpp and build llama-quantize + convert script."""
     if _llama_quantize_exists(_LLAMA_CPP_DIR):
         return _LLAMA_CPP_DIR
 
     if _LLAMA_CPP_DIR.exists():
-        shutil.rmtree(_LLAMA_CPP_DIR)
+        try:
+            shutil.rmtree(_LLAMA_CPP_DIR)
+        except OSError as exc:
+            raise KilnError(
+                f"Cannot replace {_LLAMA_CPP_DIR}: {exc}",
+                hint=(
+                    "Close programs using that directory or pass "
+                    "--llama-cpp-dir pointing at a built llama.cpp."
+                ),
+                exit_code=RUNTIME,
+            ) from exc
 
     _LLAMA_CPP_DIR.mkdir(parents=True, exist_ok=True)
 
+    _require_tool("git")
     subprocess.run(
         [
             "git", "clone", "--depth", "1",
@@ -84,6 +112,7 @@ def _convert_script_exists(base: Path) -> bool:
 
 
 def _build_llama_cpp(base: Path) -> None:
+    _require_tool("cmake")
     build_dir = base / "build"
     build_dir.mkdir(exist_ok=True)
 

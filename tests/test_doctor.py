@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 from kiln.doctor import (
     _DEPS,
     CheckResult,
     DoctorReport,
     _check_deps,
     _check_disk,
+    _check_llama_cpp,
     _check_platform,
     _check_python,
     _version_ok,
@@ -161,3 +165,15 @@ class TestDependencyChecks:
         for pkg in required:
             result = results[f"dep:{pkg}"]
             assert result.status in ("pass", "skip"), (pkg, result.summary)
+
+
+class TestLlamaCppPrerequisites:
+    def test_reports_missing_build_tools(self, monkeypatch, tmp_path):
+        base = tmp_path / ".kiln" / "llama.cpp"
+        base.mkdir(parents=True)
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(shutil, "which", lambda name: None)
+
+        result = _check_llama_cpp()
+        assert result.status == "warn"
+        assert "git, cmake" in result.summary
