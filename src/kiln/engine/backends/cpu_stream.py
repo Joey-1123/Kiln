@@ -287,6 +287,31 @@ class CPUStreamBackend:
         )
         return self._tokenizer.decode(generated, skip_special_tokens=True)
 
+    def generate_with_usage(
+        self,
+        prompt: str,
+        *,
+        max_tokens: int = 512,
+        temperature: float = 0.7,
+        top_p: float = 1.0,
+        stop: tuple[str, ...] = (),
+        grammar: str = "",
+    ) -> dict:
+        """Generate text with token counts for the serving benchmark."""
+        text = self.generate(
+            prompt, max_tokens=max_tokens, temperature=temperature,
+            top_p=top_p, stop=stop, grammar=grammar,
+        )
+        return {
+            "choices": [{"text": text, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": len(self._tokenizer.encode(prompt)),
+                "completion_tokens": len(
+                    self._tokenizer.encode(text, add_special_tokens=False)
+                ),
+            },
+        }
+
     def generate_stream(
         self,
         prompt: str,

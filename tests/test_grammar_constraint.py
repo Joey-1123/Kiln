@@ -262,14 +262,16 @@ class TestCudaStreamingGrammarOrchestration:
         model.logits = torch.randn(1, 1, 128)
         backend._model = model
         backend._tokenizer = _StubTokenizer()
-        real_call = model.__call__
+        real_call = type(model).__call__
+        seen_input_dtypes = []
 
-        def call(**kwargs):
-            out = real_call(**kwargs)
+        def call(self, **kwargs):
+            seen_input_dtypes.append(kwargs["input_ids"].dtype)
+            out = real_call(self, **kwargs)
             out.logits = model.logits
             return out
 
-        model.__call__ = call
+        monkeypatch.setattr(type(model), "__call__", call)
 
         # Inject a stub constraint (GrammarConstraint subclass, no real compile).
         class _LocalStub(GrammarConstraint):
@@ -293,6 +295,7 @@ class TestCudaStreamingGrammarOrchestration:
         )
         tokens = list(gen)
 
+        assert seen_input_dtypes and seen_input_dtypes[0] == torch.long
         assert applied  # bitmask applied at least once
         assert stub._matcher.accepted  # tokens accepted
         # stub terminates after 3 accepts

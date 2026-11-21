@@ -195,6 +195,35 @@ class TestEngineGrammar:
         assert fb.calls and fb.calls[0]["grammar"] == "^[0-9]+$"
 
     @pytest.mark.asyncio
+    async def test_usage_from_generate_with_usage_is_forwarded(
+        self, engine: Engine, transports
+    ):
+        gw_to_eng, eng_to_gw = transports
+        from kiln.engine.backends import BackendInfo
+        from kiln.engine.messages import GenerateComplete
+
+        class _UsageBackend(_FakeBackend):
+            def generate_with_usage(self, prompt, **kwargs):
+                self.calls.append({"mode": "sync-with-usage"})
+                return {
+                    "choices": [{"text": "hello", "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 3, "completion_tokens": 7},
+                }
+
+        backend = _UsageBackend()
+        engine._backend = backend
+        engine._backend_info = BackendInfo(name="cuda")
+
+        req = GenerateRequest(request_id="usage-1")
+        await gw_to_eng.put(req)
+        await engine._dispatch(await gw_to_eng.get())
+        resp = await eng_to_gw.get()
+        assert isinstance(resp, GenerateComplete)
+        assert resp.usage_completion_tokens == 7
+        assert resp.usage_prompt_tokens == 3
+        assert backend.calls == [{"mode": "sync-with-usage"}]
+
+    @pytest.mark.asyncio
     async def test_empty_grammar_still_generates(self, engine: Engine, transports):
         """Empty grammar flows to a non-supporting backend unchanged."""
         gw_to_eng, eng_to_gw = transports

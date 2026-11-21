@@ -7,6 +7,7 @@ functions, never at module level.  This keeps the startup-light probe green.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import Any
 
 from kiln.engine.backends import BackendInfo, register_backend
@@ -55,11 +56,16 @@ _INFO_ROC = BackendInfo(
 )
 
 
+# Alias kept because `kiln benchmark --help` has advertised `--backend torch`.
+_TORCH_ALIAS = replace(_INFO, name="torch")
+
+
 def register() -> None:
     """Register the CUDA backend (never imports torch)."""
     register_backend(_INFO)
     # ROCm alias shares the same device-agnostic backend class.
     register_backend(_INFO_ROC)
+    register_backend(_TORCH_ALIAS)
 
 class CUDABackend:
     """CUDA inference backend using transformers + NF4.
@@ -89,6 +95,14 @@ class CUDABackend:
         ``gptq``/``awq`` load pre-quantized artifacts (their config.json carries
         the quantizer config).  Unknown schemes raise a mapped USAGE error.
         """
+        from kiln.utils.platform import torch_gpu_available
+
+        if not torch_gpu_available():
+            raise RuntimeError(
+                "cuda/roc/torch backend needs a GPU-capable torch build; "
+                "use --backend cpu or cpu_stream for CPU serving"
+            )
+
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         from kiln.quant.apply import build_quant_spec, resolve_load_quant_config
@@ -269,6 +283,32 @@ class CUDABackend:
         new_tokens = outputs[0][inputs["input_ids"].shape[-1]:]
         return self._tokenizer.decode(new_tokens, skip_special_tokens=True)
 
+    def generate_with_usage(
+        self,
+        prompt: str,
+        *,
+        max_tokens: int = 512,
+        temperature: float = 0.7,
+        top_p: float = 1.0,
+        stop: tuple[str, ...] = (),
+        grammar: str = "",
+    ) -> dict:
+        """Generate text with token counts for the serving benchmark."""
+        text = self.generate(
+            prompt, max_tokens=max_tokens, temperature=temperature,
+            top_p=top_p, stop=stop, grammar=grammar,
+        )
+        completion_tokens = len(
+            self._tokenizer.encode(text, add_special_tokens=False)
+        )
+        return {
+            "choices": [{"text": text, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": len(self._tokenizer.encode(prompt)),
+                "completion_tokens": completion_tokens,
+            },
+        }
+
     def generate_stream(
         self,
         prompt: str,
@@ -298,7 +338,14 @@ class CUDABackend:
             for _ in range(max_tokens):
                 model_inputs = {
                     "input_ids": torch.cat(
-                        [inputs["input_ids"], torch.tensor([generated], device=self._model.device)],
+                        [
+                            inputs["input_ids"],
+                            torch.tensor(
+                                [generated],
+                                dtype=inputs["input_ids"].dtype,
+                                device=self._model.device,
+                            ),
+                        ],
                         dim=-1,
                     ),
                     "attention_mask": torch.ones(
@@ -406,7 +453,14 @@ class CUDABackend:
             for _ in range(max_tokens):
                 model_inputs = {
                     "input_ids": torch.cat(
-                        [inputs["input_ids"], torch.tensor([generated], device=self._model.device)],
+                        [
+                            inputs["input_ids"],
+                            torch.tensor(
+                                [generated],
+                                dtype=inputs["input_ids"].dtype,
+                                device=self._model.device,
+                            ),
+                        ],
                         dim=-1,
                     ),
                     "attention_mask": torch.ones(

@@ -1,5 +1,7 @@
 """Tests for engine.backends — capability matrix and registry."""
 
+import pytest
+
 from kiln.engine.backends import (
     BackendInfo,
     clear_registry,
@@ -192,3 +194,68 @@ class TestRocRegistration:
         result = select_backend(require_gpu=True, require_accel="amd")
         assert result is not None
         assert result.name == "roc"
+
+    def test_torch_alias_registered(self):
+        alias = get_backend("torch")
+        assert alias is not None
+        assert alias.device_family == "nvidia"
+        assert alias.requires_cuda is True
+
+
+class TestCudaLoadGuard:
+    def test_refuses_without_gpu_torch(self, monkeypatch):
+        from kiln.engine.backends.cuda_native import CUDABackend
+
+        monkeypatch.setattr("kiln.utils.platform.torch_gpu_available", lambda: False)
+        with pytest.raises(RuntimeError, match="GPU-capable torch"):
+            CUDABackend().load_model("/nonexistent", quantization="none")
+
+
+class TestBackendHelp:
+    def test_serve_help_lists_registered_backend_names(self):
+        from typer.testing import CliRunner
+
+        from kiln.cli import app
+
+        result = CliRunner().invoke(app, ["serve", "--help"])
+        assert result.exit_code == 0
+        for name in ("cpu", "cuda", "roc", "torch", "cpu_stream"):
+            assert name in result.stdout
+
+    def test_benchmark_help_lists_registered_backend_names(self):
+        from typer.testing import CliRunner
+
+        from kiln.cli import app
+
+        result = CliRunner().invoke(app, ["benchmark", "--help"])
+        assert result.exit_code == 0
+        for name in ("cuda", "roc", "torch", "cpu_stream"):
+            assert name in result.stdout
+
+
+class TestGenerateWithUsage:
+    def _backend(self, module: str, cls: str):
+        import importlib
+
+        backend = getattr(importlib.import_module(module), cls)()
+
+        class _Tokenizer:
+            def encode(self, text, add_special_tokens=True):
+                return text.split()
+
+        backend._tokenizer = _Tokenizer()
+        backend.generate = lambda prompt, **kwargs: "one two three"
+        return backend
+
+    def test_cuda_reports_completion_tokens(self):
+        out = self._backend(
+            "kiln.engine.backends.cuda_native", "CUDABackend"
+        ).generate_with_usage("some prompt")
+        assert out["usage"]["completion_tokens"] == 3
+        assert out["choices"][0]["text"] == "one two three"
+
+    def test_cpu_stream_reports_completion_tokens(self):
+        out = self._backend(
+            "kiln.engine.backends.cpu_stream", "CPUStreamBackend"
+        ).generate_with_usage("some prompt")
+        assert out["usage"]["completion_tokens"] == 3

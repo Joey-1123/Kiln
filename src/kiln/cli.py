@@ -453,7 +453,10 @@ def serve(
     ] = "none",
     backend: Annotated[
         str,
-        typer.Option("--backend", help="Backend for /v1/load: cpu|cuda|auto"),
+        typer.Option(
+            "--backend",
+            help="Backend for /v1/load: cpu|cuda|roc|torch|cpu_stream|auto",
+        ),
     ] = "auto",
     low_ram: Annotated[
         bool | None,
@@ -550,10 +553,10 @@ def serve(
     register_cpu()
     register_cpu_stream()
 
-    if backend not in ("auto", "cpu", "cuda", "cpu_stream"):
+    if backend not in ("auto", "cpu", "cuda", "roc", "torch", "cpu_stream"):
         console.print(
             f"[red]Unknown backend {backend!r}. "
-            "Choose from: cpu, cuda, cpu_stream, auto[/red]"
+            "Choose from: cpu, cuda, roc, torch, cpu_stream, auto[/red]"
         )
         raise typer.Exit(exitcodes.USAGE)
 
@@ -989,7 +992,11 @@ def benchmark(
         ),
     ],
     backend: Annotated[
-        str, typer.Option("--backend", help="Backend: cpu (llama.cpp) | torch | auto.")
+        str,
+        typer.Option(
+            "--backend",
+            help="Backend: cpu (llama.cpp) | cuda | roc | torch | cpu_stream | auto.",
+        ),
     ] = "auto",
     requests: Annotated[int, typer.Option("--requests", help="Number of generations to run.")] = 20,
     max_tokens: Annotated[int, typer.Option("--max-tokens", help="Tokens per generation.")] = 128,
