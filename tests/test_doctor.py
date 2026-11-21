@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from kiln.doctor import (
+    _DEPS,
     CheckResult,
     DoctorReport,
     _check_deps,
+    _check_disk,
     _check_platform,
     _check_python,
+    _version_ok,
     run_doctor,
 )
 
@@ -93,3 +96,68 @@ class TestRunDoctor:
             assert report.status == "warn"
         else:
             assert report.status == "pass"
+
+
+class TestCheckDisk:
+    def test_healthy_disk(self, monkeypatch):
+        import kiln.doctor as doctor
+
+        monkeypatch.setattr(
+            "kiln.utils.platform.disk_free_bytes", lambda: 20 * 1024**3
+        )
+        result = doctor._check_disk()
+        assert result.status == "pass"
+        assert "20.0 GB free" in result.summary
+
+    def test_low_disk_warns(self, monkeypatch):
+        monkeypatch.setattr(
+            "kiln.utils.platform.disk_free_bytes", lambda: 2 * 1024**3
+        )
+        assert _check_disk().status == "warn"
+
+    def test_unknown_disk_skips(self, monkeypatch):
+        monkeypatch.setattr("kiln.utils.platform.disk_free_bytes", lambda: None)
+        result = _check_disk()
+        assert result.status == "skip"
+        assert result.id == "disk"
+
+
+class TestVersionOk:
+    def test_parses_three_components(self):
+        assert _version_ok("2.15.0+cpu", "2.0.0") is True
+        assert _version_ok("4.40.0", "5.0.0") is False
+
+    def test_unparseable_returns_false(self):
+        assert _version_ok("?", "13.0.0") is False
+        assert _version_ok("unknown", "13.0.0") is False
+
+
+class TestDependencyChecks:
+    def test_rich_uses_distribution_metadata(self):
+        results = {r.id: r for r in _check_deps()}
+        rich = results["dep:rich"]
+        assert rich.status == "pass"
+        assert "?" not in rich.summary
+
+    def test_version_missing_module_attribute_falls_back(self, monkeypatch):
+        import kiln.doctor as doctor
+
+        monkeypatch.setattr(
+            doctor.importlib.metadata, "version",
+            lambda name: (_ for _ in ()).throw(
+                doctor.importlib.metadata.PackageNotFoundError(name)
+            ),
+        )
+        results = {r.id: r for r in _check_deps()}
+        assert results["dep:rich"].status == "fail"
+
+    def test_transformers_floor_matches_project_pin(self):
+        mins = {pkg: minimum for _, pkg, minimum, _ in _DEPS}
+        assert mins["transformers"] == "4.40.0"
+
+    def test_no_installed_required_dep_fails(self):
+        required = {pkg for _, pkg, _, is_required in _DEPS if is_required}
+        results = {r.id: r for r in _check_deps()}
+        for pkg in required:
+            result = results[f"dep:{pkg}"]
+            assert result.status in ("pass", "skip"), (pkg, result.summary)

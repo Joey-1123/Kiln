@@ -178,11 +178,39 @@ def _run_cli(cmd: list[str]) -> str:
     return ""
 
 
+def parse_wmi_video_controller(text: str) -> list[dict]:
+    """Parse ``Name|AdapterRAM`` lines from PowerShell CIM output."""
+    import math
+
+    devices: list[dict] = []
+    for line in text.strip().splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 2 or not parts[0]:
+            continue
+        name = parts[0]
+        lowered = name.lower()
+        if "nvidia" in lowered or "geforce" in lowered or "quadro" in lowered:
+            family = "nvidia"
+        elif "amd" in lowered or "radeon" in lowered:
+            family = "amd"
+        else:
+            family = "unknown"
+        # shortcut: WMI AdapterRAM is a lower bound on modern GPUs; round up to
+        # whole GiB so a 16 GB card reporting 4095 MiB is not classed as sub-4 GB.
+        devices.append({
+            "family": family,
+            "name": name,
+            "vram_mib": math.ceil(_to_int(parts[1]) / 1024**3) * 1024,
+            "uuid": None,
+        })
+    return devices
+
+
 def gpu_devices() -> list[dict]:
-    """Discover GPUs via the vendor CLI: nvidia-smi, else rocm-smi.
+    """Discover GPUs via vendor CLI, falling back to Windows CIM.
 
     Returns a list of device dicts (family/name/vram_mib/uuid). Empty when no
-    vendor CLI responds. Pure detection — importing torch is not required.
+    probe responds. Pure detection — importing torch is not required.
     """
     nvidia_out = _run_cli(
         ["nvidia-smi", "--query-gpu=name,memory.total,uuid",
@@ -193,6 +221,13 @@ def gpu_devices() -> list[dict]:
     rocm_out = _run_cli(["rocm-smi", "--json"])
     if rocm_out.strip():
         return parse_rocm_smi_json(rocm_out)
+    if is_windows():
+        cim_out = _run_cli([
+            "powershell", "-NoProfile", "-Command",
+            "Get-CimInstance Win32_VideoController | "
+            'ForEach-Object { "$($_.Name)|$($_.AdapterRAM)" }',
+        ])
+        return parse_wmi_video_controller(cim_out)
     return []
 
 
@@ -294,3 +329,13 @@ def available_ram_bytes() -> int | None:
         except (OSError, subprocess.TimeoutExpired):
             return None
     return None
+
+
+def disk_free_bytes(path: str = "/") -> int | None:
+    """Free bytes at ``path`` on any platform; None when unknowable."""
+    import shutil
+
+    try:
+        return shutil.disk_usage(path).free
+    except OSError:
+        return None

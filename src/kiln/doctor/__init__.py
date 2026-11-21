@@ -10,7 +10,7 @@ Exit code: 0=healthy, 1=issues found.
 from __future__ import annotations
 
 import importlib
-import os
+import importlib.metadata
 import platform
 import sys
 from dataclasses import dataclass, field
@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 # Canonical dependency list: (import_name, pkg_name, min_version, required)
 _DEPS = [
     ("torch", "torch", "2.0.0", False),
-    ("transformers", "transformers", "5.0.0", False),
+    ("transformers", "transformers", "4.40.0", False),
     ("peft", "peft", "0.10.0", False),
     ("trl", "trl", "0.10.0", False),
     ("datasets", "datasets", "2.14.0", False),
@@ -123,15 +123,16 @@ def _check_memory() -> CheckResult:
 
 
 def _check_disk() -> CheckResult:
-    try:
-        usage = os.statvfs("/")
-        free = (usage.f_bavail * usage.f_frsize) / (1024 ** 3)
-        return CheckResult(
-            id="disk", status="pass" if free > 5 else "warn",
-            summary=f"{free:.1f} GB free",
-        )
-    except OSError:
+    from kiln.utils.platform import disk_free_bytes
+
+    free_bytes = disk_free_bytes()
+    if free_bytes is None:
         return CheckResult(id="disk", status="skip", summary="unable to check")
+    free = free_bytes / (1024**3)
+    return CheckResult(
+        id="disk", status="pass" if free > 5 else "warn",
+        summary=f"{free:.1f} GB free",
+    )
 
 
 def _check_deps() -> list[CheckResult]:
@@ -139,7 +140,10 @@ def _check_deps() -> list[CheckResult]:
     for import_name, pkg_name, min_ver, required in _DEPS:
         try:
             mod = importlib.import_module(import_name)
-            ver = getattr(mod, "__version__", "?")
+            try:
+                ver = importlib.metadata.version(pkg_name)
+            except importlib.metadata.PackageNotFoundError:
+                ver = getattr(mod, "__version__", "?")
             if _version_ok(str(ver), min_ver):
                 results.append(CheckResult(
                     id=f"dep:{pkg_name}", status="pass",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from kiln.config.schema import PlanPolicyConfig
-from kiln.plan import PlanResult, Verdict, build_plan, classify_fit, format_plan
+from kiln.plan import PlanResult, Verdict, _get_disk_free_gb, build_plan, classify_fit, format_plan
 
 
 class TestPlanResult:
@@ -63,9 +63,13 @@ class TestBuildPlan:
         assert "quantization" in result.suggested_config["serving"]
 
     def test_backend_matches_hardware(self):
+        import kiln.plan as plan_module
+
         result = build_plan()
-        if result.vram_gb and result.vram_gb >= 4.0:
-            assert result.backend == "cuda"
+        gpu = plan_module._get_gpu_info()
+        if result.vram_gb and result.vram_gb >= 4.0 and gpu:
+            expected = "roc" if gpu["family"] == "amd" else "cuda"
+            assert result.backend == expected
         else:
             assert result.backend == "cpu"
 
@@ -184,3 +188,15 @@ class TestPlanVerdict:
         text = format_plan(result)
         assert "Train fit:" in text
         assert "Possible (constrained settings)" in text
+
+
+class TestDiskFreeGb:
+    def test_converts_bytes_to_gib(self, monkeypatch):
+        monkeypatch.setattr(
+            "kiln.utils.platform.disk_free_bytes", lambda: 10 * 1024**3
+        )
+        assert _get_disk_free_gb() == 10.0
+
+    def test_unknown_returns_none(self, monkeypatch):
+        monkeypatch.setattr("kiln.utils.platform.disk_free_bytes", lambda: None)
+        assert _get_disk_free_gb() is None

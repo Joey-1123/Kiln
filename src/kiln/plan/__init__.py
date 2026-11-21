@@ -13,7 +13,6 @@ policy can be tuned without touching the estimator or the recipe.
 from __future__ import annotations
 
 import enum
-import os
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
@@ -74,11 +73,10 @@ def _get_ram_gb() -> float | None:
 
 
 def _get_disk_free_gb() -> float | None:
-    try:
-        usage = os.statvfs("/")
-        return (usage.f_bavail * usage.f_frsize) / (1024 ** 3)
-    except OSError:
-        return None
+    from kiln.utils.platform import disk_free_bytes
+
+    free = disk_free_bytes()
+    return free / (1024**3) if free is not None else None
 
 
 class _FitPolicy(Protocol):

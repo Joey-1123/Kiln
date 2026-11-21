@@ -6,6 +6,7 @@ wrapper/task mappings, and config translation.
 """
 
 import importlib
+from pathlib import Path
 
 import kiln.cli as cli
 from kiln.recipes import VALID_KINDS, load_catalog
@@ -99,7 +100,7 @@ def test_mode_specific_overrides_map():
             **_base_kwargs(task_overrides=_PREREQS.get(mode, {})),
         )
         assert cfg.task == task
-        assert cfg.output == "out/adapter"
+        assert cfg.output == Path("out/adapter")
         assert cfg.training.stream_layers is False
 
     cfg = build_fish_config(mode="ipo", **_base_kwargs(task_overrides={"ipo_tau": 0.3}))

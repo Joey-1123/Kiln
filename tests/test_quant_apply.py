@@ -60,6 +60,7 @@ def test_training_rejects_artifact_schemes() -> None:
 def test_training_resolves_bnb_when_torch_present() -> None:
     pytest.importorskip("torch")
     pytest.importorskip("transformers")
+    pytest.importorskip("bitsandbytes")
     cfg = resolve_training_quant_config(build_quant_spec("4bit"))
     assert cfg is not None
     assert getattr(cfg, "load_in_4bit", False) is True

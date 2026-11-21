@@ -255,3 +255,99 @@ class TestAvailableRamBytes:
         monkeypatch.setattr("builtins.open",
                             lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
         assert platform.available_ram_bytes() is None
+
+
+class TestParseWmiVideoController:
+    def test_amd_and_nvidia_families(self):
+        out = platform.parse_wmi_video_controller(
+            "AMD Radeon RX 7900 GRE|4293918720\n"
+            "NVIDIA GeForce RTX 4090|25753026560\n"
+        )
+        assert out[0] == {
+            "family": "amd", "name": "AMD Radeon RX 7900 GRE",
+            "vram_mib": 4096, "uuid": None,
+        }
+        assert out[1]["family"] == "nvidia"
+        assert out[1]["vram_mib"] == 24576
+
+    def test_unknown_family_and_bad_vram(self):
+        out = platform.parse_wmi_video_controller(
+            "Microsoft Basic Display Adapter|n/a\n|134217728\n"
+        )
+        assert out[0]["family"] == "unknown"
+        assert out[0]["vram_mib"] == 0
+        assert len(out) == 1
+
+    def test_empty(self):
+        assert platform.parse_wmi_video_controller("") == []
+
+
+class TestGpuDevices:
+    def test_nvidia_cli_wins(self, monkeypatch):
+        calls = []
+
+        def fake_cli(cmd):
+            calls.append(cmd[0])
+            if cmd[0] == "nvidia-smi":
+                return "RTX 4090, 24564, GPU-1\n"
+            return ""
+
+        monkeypatch.setattr(platform, "_run_cli", fake_cli)
+        devices = platform.gpu_devices()
+        assert devices[0]["family"] == "nvidia"
+        assert calls == ["nvidia-smi"]
+
+    def test_rocm_cli_second(self, monkeypatch):
+        calls = []
+
+        def fake_cli(cmd):
+            calls.append(cmd[0])
+            if cmd[0] == "rocm-smi":
+                return ('{"card0": {"Card series": "AMD Radeon RX 7900 XTX", '
+                        '"VRAM Total Memory (B)": "26843545600"}}')
+            return ""
+
+        monkeypatch.setattr(platform, "_run_cli", fake_cli)
+        assert platform.gpu_devices()[0]["family"] == "amd"
+        assert calls == ["nvidia-smi", "rocm-smi"]
+
+    def test_windows_cim_fallback(self, monkeypatch):
+        calls = []
+
+        def fake_cli(cmd):
+            calls.append(cmd[0])
+            if cmd[0] == "powershell":
+                return "AMD Radeon RX 7900 GRE|4293918720\n"
+            return ""
+
+        monkeypatch.setattr(platform, "_run_cli", fake_cli)
+        monkeypatch.setattr(platform, "is_windows", lambda: True)
+        devices = platform.gpu_devices()
+        assert devices[0]["name"] == "AMD Radeon RX 7900 GRE"
+        assert calls[-1] == "powershell"
+
+    def test_no_probe_returns_empty(self, monkeypatch):
+        monkeypatch.setattr(platform, "_run_cli", lambda cmd: "")
+        monkeypatch.setattr(platform, "is_windows", lambda: False)
+        assert platform.gpu_devices() == []
+
+
+class TestDiskFreeBytes:
+    def test_returns_free_bytes(self, monkeypatch):
+        import shutil
+        from types import SimpleNamespace
+
+        monkeypatch.setattr(
+            shutil, "disk_usage",
+            lambda path: SimpleNamespace(free=42 * 1024**3),
+        )
+        assert platform.disk_free_bytes() == 42 * 1024**3
+
+    def test_failure_returns_none(self, monkeypatch):
+        import shutil
+
+        def boom(path):
+            raise OSError("no volume")
+
+        monkeypatch.setattr(shutil, "disk_usage", boom)
+        assert platform.disk_free_bytes() is None
