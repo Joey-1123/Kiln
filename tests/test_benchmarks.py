@@ -275,16 +275,23 @@ def test_benchmark_command_rejects_bad_kv_quant(tmp_path):
 
 
 def test_should_auto_low_ram_true_when_model_exceeds_available(tmp_path, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
     import kiln.utils.platform as platform_mod
     from kiln.cli import _should_auto_low_ram
 
     monkeypatch.setattr(platform_mod, "available_ram_bytes", lambda: 2 << 30)  # 2 GiB free
     model_file = tmp_path / "big.gguf"
-    # Write a file that is 100 GiB (metadata only — stat reports the size)
-    import os
-    fd = os.open(str(model_file), os.O_WRONLY | os.O_CREAT)
-    os.truncate(fd, 100 << 30)
-    os.close(fd)
+    model_file.write_bytes(b"x")
+    real_stat = Path.stat
+
+    def fake_stat(self, *args, **kwargs):
+        if self.name.endswith(".gguf"):
+            return SimpleNamespace(st_size=100 << 30)
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", fake_stat)
     assert _should_auto_low_ram(str(model_file)) is True
 
 
@@ -300,16 +307,24 @@ def test_should_auto_low_ram_false_when_enough_ram(tmp_path, monkeypatch):
 
 def test_should_auto_low_ram_false_when_not_enough_to_fit_runtime_floor(monkeypatch, tmp_path):
     """Model smaller than free RAM minus the 1 GiB runtime floor -> low_ram."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
     import kiln.utils.platform as platform_mod
     from kiln.cli import _should_auto_low_ram
 
     # 1.5 GiB free, 1.0 GiB floor -> a 1 GiB model exceeds the 0.5 GiB budget.
     monkeypatch.setattr(platform_mod, "available_ram_bytes", lambda: int(1.5 * (1 << 30)))
     model_file = tmp_path / "giant.gguf"
-    import os
-    fd = os.open(str(model_file), os.O_WRONLY | os.O_CREAT)
-    os.truncate(fd, 1 << 30)
-    os.close(fd)
+    model_file.write_bytes(b"x")
+    real_stat = Path.stat
+
+    def fake_stat(self, *args, **kwargs):
+        if self.name.endswith(".gguf"):
+            return SimpleNamespace(st_size=1 << 30)
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", fake_stat)
     assert _should_auto_low_ram(str(model_file)) is True
 
 

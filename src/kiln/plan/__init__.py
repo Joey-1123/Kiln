@@ -203,6 +203,9 @@ def build_plan() -> PlanResult:
             )
         reasoning = " ".join(parts)
 
+    if gpu and gpu.get("vram_source") == "cim":
+        reasoning += " CIM VRAM is a lower bound; verify with a vendor CLI for exact sizing."
+
     suggested: dict[str, Any] = {
         "serving": {
             "backend": backend,

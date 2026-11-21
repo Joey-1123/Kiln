@@ -105,6 +105,8 @@ def _detect_gpu() -> str | None:
         return None
     first = devices[0]
     display = f"{first['name']} ({first['vram_mib']} MiB)"
+    if first.get("vram_source") == "cim":
+        display += " [CIM lower bound]"
     if first["family"] == "amd":
         return f"AMD: {display}"
     return f"NVIDIA: {display}"

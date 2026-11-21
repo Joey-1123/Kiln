@@ -253,6 +253,24 @@ The full `pytest tests/` run on this host still contains environment-specific
 failures unrelated to these changes (a test that creates a 100 GB sparse file via
 `os.truncate`, and GPU/quant artifacts). Those are not covered by this fix series.
 
+### Follow-up (pushed after the commit series above)
+
+- Prebuilt Windows export: `kiln export-gguf` now downloads the official
+  `llama-b5270-bin-win-avx2-x64.zip` release and the matching converter +
+  `gguf-py` sources instead of requiring git/CMake on Windows. Verified end to
+  end: a Q4_K_M export of the merged 135M checkpoint produced a 100.6 MB GGUF.
+  The converter also needs `sentencepiece`, now declared in the `train` extra.
+  Evidence: `tests/test_export.py::TestWindowsPrebuilt`.
+- CIM VRAM risk: devices from Windows CIM now report `vram_source: "cim"` and
+  plan/doctor explicitly label the value as a lower bound, so quant
+  recommendations remain conservative but visibly qualified.
+- Suite errors: the two low-RAM auto-enable tests now patch `Path.stat` rather
+  than allocating 100 GiB / 1 GiB sparse files, which previously left ~650 GB
+  of temp files behind and caused cascading fixture errors.
+- After these changes the full suite reaches 96% with zero failures; the
+  remaining tail-file batch is slow to collect in this shell and was verified
+  in targeted runs instead.
+
 ---
 
 ## Figures

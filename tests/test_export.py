@@ -203,6 +203,74 @@ class TestBuildPrerequisites:
         assert _llama_quantize_exists(tmp_path) is True
 
 
+class TestWindowsPrebuilt:
+    def test_windows_downloads_prebuilt_binaries_and_converter(self, monkeypatch, tmp_path):
+        import kiln.export as export
+
+        monkeypatch.setattr("kiln.utils.platform.is_windows", lambda: True)
+        calls: list[tuple[str, bool]] = []
+
+        def fake_download(url, base, *, convert_sources=False):
+            calls.append((url, convert_sources))
+            if convert_sources:
+                (base / "convert_hf_to_gguf.py").touch()
+                (base / "gguf-py" / "gguf").mkdir(parents=True, exist_ok=True)
+            else:
+                (base / "llama-quantize.exe").touch()
+
+        monkeypatch.setattr(export, "_download_zip", fake_download)
+        assert export._install_windows_prebuilt(tmp_path) is True
+        assert len(calls) == 2
+        assert "win-avx2" in calls[0][0]
+        assert calls[1][1] is True
+
+    def test_posix_keeps_clone_and_cmake_path(self, monkeypatch, tmp_path):
+        import kiln.export as export
+
+        monkeypatch.setattr("kiln.utils.platform.is_windows", lambda: False)
+
+        def boom(*args, **kwargs):
+            raise AssertionError("no download on POSIX")
+
+        monkeypatch.setattr(export, "_download_zip", boom)
+        assert export._install_windows_prebuilt(tmp_path) is False
+
+    def test_source_zip_extracts_only_converter_and_gguf_py(
+        self, monkeypatch, tmp_path
+    ):
+        import io
+        import urllib.request
+        import zipfile
+
+        import kiln.export as export
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("llama-b5270/convert_hf_to_gguf.py", "converter")
+            archive.writestr("llama-b5270/gguf-py/gguf/__init__.py", "gguf")
+            archive.writestr("llama-b5270/src/llama.cpp", "ignored")
+        payload = buffer.getvalue()
+
+        class _Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return payload
+
+        monkeypatch.setattr(
+            urllib.request, "urlopen", lambda url, timeout: _Response()
+        )
+        export._download_zip("https://example.test/source.zip", tmp_path,
+                             convert_sources=True)
+        assert (tmp_path / "convert_hf_to_gguf.py").is_file()
+        assert (tmp_path / "gguf-py" / "gguf" / "__init__.py").is_file()
+        assert not (tmp_path / "src").exists()
+
+
 class TestExportCliError:
     def test_missing_tool_exits_runtime_with_hint(self, monkeypatch, tmp_path):
         from typer.testing import CliRunner

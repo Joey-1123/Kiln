@@ -42,6 +42,7 @@ train = [
     "accelerate>=0.30",
     "bitsandbytes>=0.43; platform_system != 'Windows'",
     "safetensors>=0.4",
+    "sentencepiece>=0.1.99",  # llama.cpp convert_hf_to_gguf.py imports it
 ]
 serve = [
     "fastapi>=0.110",

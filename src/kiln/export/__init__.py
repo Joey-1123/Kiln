@@ -6,6 +6,7 @@ only (Q4_K_M, Q5_K_M, Q8_0, F16); advanced IQ/UD ladder deferred to V2.
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
@@ -21,6 +22,13 @@ _KILN_DIR = Path.home() / ".kiln"
 _LLAMA_CPP_DIR = _KILN_DIR / "llama.cpp"
 _LLAMA_CPP_TAG = "b5270"
 _LLAMA_CPP_REPO = "https://github.com/ggml-org/llama.cpp.git"
+_LLAMA_CPP_WIN_ZIP = (
+    "https://github.com/ggml-org/llama.cpp/releases/download/"
+    "{tag}/llama-{tag}-bin-win-avx2-x64.zip"
+)
+_LLAMA_CPP_SOURCE_ZIP = (
+    "https://github.com/ggml-org/llama.cpp/archive/refs/tags/{tag}.zip"
+)
 
 _QUANT_PROFILES: dict[str, str] = {
     "Q4_K_M": "Q4_K_M",
@@ -60,6 +68,69 @@ def _require_tool(name: str) -> None:
     )
 
 
+def _download_zip(url: str, base: Path, *, convert_sources: bool = False) -> None:
+    """Download a GitHub zip and extract the parts GGUF export needs."""
+    import urllib.request
+    import zipfile
+
+    try:
+        with urllib.request.urlopen(url, timeout=300) as response:
+            payload = response.read()
+    except OSError as exc:
+        raise KilnError(
+            f"Could not download llama.cpp tools from {url}: {exc}",
+            hint="Check network access or pass --llama-cpp-dir with a built llama.cpp.",
+            exit_code=RUNTIME,
+        ) from exc
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            if not convert_sources:
+                archive.extractall(base)
+                return
+            for member in archive.infolist():
+                parts = member.filename.split("/")
+                if "gguf-py" in parts:
+                    target = base.joinpath(*parts[parts.index("gguf-py"):])
+                elif parts[-1] == "convert_hf_to_gguf.py":
+                    target = base / "convert_hf_to_gguf.py"
+                else:
+                    continue
+                if member.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as source, target.open("wb") as destination:
+                    shutil.copyfileobj(source, destination)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise KilnError(
+            f"Could not extract llama.cpp tools: {exc}",
+            hint="Delete the partial download or pass --llama-cpp-dir.",
+            exit_code=RUNTIME,
+        ) from exc
+
+
+def _install_windows_prebuilt(base: Path) -> bool:
+    """Use official release binaries instead of a Windows cmake build."""
+    from kiln.utils.platform import is_windows
+
+    if not is_windows():
+        return False
+    tag = _LLAMA_CPP_TAG
+    _download_zip(_LLAMA_CPP_WIN_ZIP.format(tag=tag), base)
+    _download_zip(
+        _LLAMA_CPP_SOURCE_ZIP.format(tag=tag), base, convert_sources=True
+    )
+    if not _llama_quantize_exists(base) or not _convert_script_exists(base):
+        raise KilnError(
+            "Prebuilt llama.cpp archive is missing llama-quantize.exe or "
+            "convert_hf_to_gguf.py.",
+            hint="Pass --llama-cpp-dir pointing at a complete llama.cpp checkout.",
+            exit_code=RUNTIME,
+        )
+    return True
+
+
 def _ensure_llama_cpp() -> Path:
     """Clone or update llama.cpp and build llama-quantize + convert script."""
     if _llama_quantize_exists(_LLAMA_CPP_DIR):
@@ -79,6 +150,9 @@ def _ensure_llama_cpp() -> Path:
             ) from exc
 
     _LLAMA_CPP_DIR.mkdir(parents=True, exist_ok=True)
+
+    if _install_windows_prebuilt(_LLAMA_CPP_DIR):
+        return _LLAMA_CPP_DIR
 
     _require_tool("git")
     subprocess.run(

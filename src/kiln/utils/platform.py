@@ -202,6 +202,7 @@ def parse_wmi_video_controller(text: str) -> list[dict]:
             "name": name,
             "vram_mib": math.ceil(_to_int(parts[1]) / 1024**3) * 1024,
             "uuid": None,
+            "vram_source": "cim",
         })
     return devices
 

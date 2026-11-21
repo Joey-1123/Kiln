@@ -265,10 +265,11 @@ class TestParseWmiVideoController:
         )
         assert out[0] == {
             "family": "amd", "name": "AMD Radeon RX 7900 GRE",
-            "vram_mib": 4096, "uuid": None,
+            "vram_mib": 4096, "uuid": None, "vram_source": "cim",
         }
         assert out[1]["family"] == "nvidia"
         assert out[1]["vram_mib"] == 24576
+        assert out[1]["vram_source"] == "cim"
 
     def test_unknown_family_and_bad_vram(self):
         out = platform.parse_wmi_video_controller(

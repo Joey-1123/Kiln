@@ -167,6 +167,17 @@ class TestDependencyChecks:
             assert result.status in ("pass", "skip"), (pkg, result.summary)
 
 
+    def test_cim_gpu_is_labeled_as_lower_bound(self, monkeypatch):
+        import kiln.doctor as doctor
+
+        monkeypatch.setattr(
+            "kiln.utils.platform.gpu_devices",
+            lambda: [{"family": "amd", "name": "AMD Radeon RX 7900 GRE",
+                      "vram_mib": 4096, "uuid": None, "vram_source": "cim"}],
+        )
+        assert "[CIM lower bound]" in doctor._detect_gpu()
+
+
 class TestLlamaCppPrerequisites:
     def test_reports_missing_build_tools(self, monkeypatch, tmp_path):
         base = tmp_path / ".kiln" / "llama.cpp"

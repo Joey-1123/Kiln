@@ -190,6 +190,19 @@ class TestPlanVerdict:
         assert "Possible (constrained settings)" in text
 
 
+    def test_cim_vram_is_labeled_as_lower_bound(self, monkeypatch):
+        import kiln.plan as plan_module
+
+        monkeypatch.setattr(
+            plan_module, "_get_gpu_info",
+            lambda: {"family": "amd", "name": "AMD Radeon RX 7900 GRE",
+                     "vram_mib": 16384, "uuid": None, "vram_source": "cim"},
+        )
+        result = build_plan()
+        assert "lower bound" in result.reasoning
+        assert result.backend == "roc"
+
+
 class TestDiskFreeGb:
     def test_converts_bytes_to_gib(self, monkeypatch):
         monkeypatch.setattr(
