@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -154,6 +155,15 @@ def build_fish_config(
             "lora": LoraConfig(r=lora_rank, alpha=lora_alpha, dropout=lora_dropout),
         }
     )
+    # Low-end research override: fish guards the disk tier behind an NVMe policy
+    # check, but lets operators override it explicitly. Kiln's recipe schema does
+    # not carry these fish-only knobs, so forward them from the environment.
+    # fish validates both values and prints a loud notice when disk kind is
+    # overridden — the caller must report the *measured* performance honestly.
+    if stream_source := os.environ.get("KILN_STREAM_SOURCE"):
+        overrides["stream_source"] = stream_source
+    if stream_disk_kind := os.environ.get("KILN_STREAM_DISK_KIND"):
+        overrides["stream_disk_kind"] = stream_disk_kind
 
     data_kwargs: dict[str, Any] = {
         "train": dataset_path,
