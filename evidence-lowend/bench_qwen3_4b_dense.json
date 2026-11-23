@@ -1,0 +1,26 @@
+{
+  "backend": "cpu",
+  "model": ".models/Qwen3-4B-Q4_K_M.gguf",
+  "requests": 2,
+  "avg_ttft_s": 23.204888580499983,
+  "avg_tokens_per_second": 0.6809857218015273,
+  "total_seconds": 46.99070622999989,
+  "rss_peak_kb": 2825920,
+  "rss_current_kb": 2558064,
+  "memory": {
+    "gpu_used_bytes": 0,
+    "gpu_capacity_bytes": 0,
+    "resident_experts": 0,
+    "registered_experts": 0,
+    "phase": ""
+  },
+  "load_knobs": {
+    "n_ctx": 512,
+    "n_threads": 2,
+    "n_batch": 128,
+    "use_mmap": true,
+    "use_mlock": false,
+    "kv_cache_quant": "q8_0",
+    "low_ram": true
+  }
+}

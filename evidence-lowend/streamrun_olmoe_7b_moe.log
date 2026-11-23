@@ -1,0 +1,3 @@
+[2026-11-23T14:12:11Z] server_pid=12226
+[2026-11-23T14:13:12Z] health_ready=1
+{"status":"loaded","model_path":"raw_materials/models/lowend/OLMoE-1B-7B-0924-Instruct-Q4_K_M.gguf","backend":"cpu"}[2026-11-23T14:15:26Z] STREAM_EXIT=0 result={"ttft_ms": 28740.9, "tok_s": 0.58, "chunks": 24, "peak_ram_gib": 2.717, "total_s": 70.166, "errors": []}

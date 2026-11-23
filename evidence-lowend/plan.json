@@ -1,0 +1,21 @@
+{
+  "backend": "cpu",
+  "quant_recommendation": "Q4_K_M",
+  "vram_gb": null,
+  "ram_gb": 3.683513641357422,
+  "disk_free_gb": 161.21200561523438,
+  "reasoning": "No GPU detected. CPU serving available via llama.cpp backend. 3.7 GB RAM. Quant Q4_K_M. RAM-fit limits context to 4222 tokens (raise by shrinking context, batch, or model).",
+  "suggested_config": {
+    "serving": {
+      "backend": "cpu",
+      "quantization": "Q4_K_M",
+      "context_length": 4222,
+      "use_mmap": true,
+      "use_mlock": false
+    }
+  },
+  "training_verdict": null,
+  "serving_verdict": "Possible (constrained settings)",
+  "serving_est_gb": 3.668118953704834,
+  "serving_max_ctx": 4222
+}

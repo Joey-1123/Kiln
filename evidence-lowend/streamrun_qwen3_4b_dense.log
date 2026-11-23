@@ -1,0 +1,3 @@
+[2026-11-23T14:10:39Z] server_pid=12094
+[2026-11-23T14:11:05Z] health_ready=1
+{"status":"loaded","model_path":".models/Qwen3-4B-Q4_K_M.gguf","backend":"cpu"}[2026-11-23T14:12:10Z] STREAM_EXIT=0 result={"ttft_ms": 21441.7, "tok_s": 2.02, "chunks": 24, "peak_ram_gib": 2.484, "total_s": 33.349, "errors": []}

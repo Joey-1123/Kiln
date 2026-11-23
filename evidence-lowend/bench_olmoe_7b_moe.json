@@ -1,0 +1,26 @@
+{
+  "backend": "cpu",
+  "model": "raw_materials/models/lowend/OLMoE-1B-7B-0924-Instruct-Q4_K_M.gguf",
+  "requests": 2,
+  "avg_ttft_s": 37.66333262699982,
+  "avg_tokens_per_second": 0.4188955805645285,
+  "total_seconds": 76.39135260600005,
+  "rss_peak_kb": 3106064,
+  "rss_current_kb": 2857980,
+  "memory": {
+    "gpu_used_bytes": 0,
+    "gpu_capacity_bytes": 0,
+    "resident_experts": 0,
+    "registered_experts": 0,
+    "phase": ""
+  },
+  "load_knobs": {
+    "n_ctx": 512,
+    "n_threads": 2,
+    "n_batch": 128,
+    "use_mmap": true,
+    "use_mlock": false,
+    "kv_cache_quant": "q8_0",
+    "low_ram": true
+  }
+}

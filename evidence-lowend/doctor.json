@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "status": "warn",
+  "checks": [
+    {
+      "id": "python",
+      "status": "pass",
+      "summary": "3.12.14"
+    },
+    {
+      "id": "platform",
+      "status": "pass",
+      "summary": "Linux x86_64"
+    },
+    {
+      "id": "gpu",
+      "status": "warn",
+      "summary": "No GPU detected (CPU-only serving available)"
+    },
+    {
+      "id": "memory",
+      "status": "pass",
+      "summary": "3.7 GB"
+    },
+    {
+      "id": "disk",
+      "status": "pass",
+      "summary": "161.2 GB free"
+    },
+    {
+      "id": "dep:torch",
+      "status": "pass",
+      "summary": "2.14.0 (>= 2.0.0)"
+    },
+    {
+      "id": "dep:transformers",
+      "status": "pass",
+      "summary": "4.57.6 (>= 4.40.0)"
+    },
+    {
+      "id": "dep:peft",
+      "status": "pass",
+      "summary": "0.20.0 (>= 0.10.0)"
+    },
+    {
+      "id": "dep:trl",
+      "status": "pass",
+      "summary": "0.29.1 (>= 0.10.0)"
+    },
+    {
+      "id": "dep:datasets",
+      "status": "pass",
+      "summary": "5.0.1 (>= 2.14.0)"
+    },
+    {
+      "id": "dep:bitsandbytes",
+      "status": "pass",
+      "summary": "0.50.2 (>= 0.41.0)"
+    },
+    {
+      "id": "dep:accelerate",
+      "status": "pass",
+      "summary": "1.15.0 (>= 0.25.0)"
+    },
+    {
+      "id": "dep:fastapi",
+      "status": "pass",
+      "summary": "0.141.1 (>= 0.104.0)"
+    },
+    {
+      "id": "dep:uvicorn",
+      "status": "pass",
+      "summary": "0.53.0 (>= 0.24.0)"
+    },
+    {
+      "id": "dep:pydantic",
+      "status": "pass",
+      "summary": "2.13.4 (>= 2.0.0)"
+    },
+    {
+      "id": "dep:typer",
+      "status": "pass",
+      "summary": "0.27.1 (>= 0.9.0)"
+    },
+    {
+      "id": "dep:rich",
+      "status": "pass",
+      "summary": "14.3.4 (>= 13.0.0)"
+    },
+    {
+      "id": "dep:pyyaml",
+      "status": "pass",
+      "summary": "6.0.3 (>= 6.0)"
+    }
+  ],
+  "plan": null
+}

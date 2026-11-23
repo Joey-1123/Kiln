@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 import uuid
 from dataclasses import replace
@@ -43,6 +44,18 @@ from kiln.engine.messages import (
 from kiln.engine.metrics import MemoryBars, MetricsCollector, summarise
 
 log = logging.getLogger(__name__)
+
+
+def _generation_timeout() -> float:
+    """Per-request generation deadline (seconds).
+
+    Default 60s is fine on GPUs; low-end CPU/GGUF boxes need longer, so allow
+    ``KILN_GENERATION_TIMEOUT`` to raise it without changing production default.
+    """
+    try:
+        return float(os.environ.get("KILN_GENERATION_TIMEOUT", "60"))
+    except ValueError:
+        return 60.0
 
 _PendingFut = asyncio.Future[
     HealthResponse | ModelLoaded | CacheRebuildResponse | GenerateComplete | GenerateError
@@ -484,7 +497,7 @@ def create_gateway(
         app.state._pending[req_id] = fut
         try:
             await transport.put(gen_req)
-            resp = await asyncio.wait_for(fut, timeout=60.0)
+            resp = await asyncio.wait_for(fut, timeout=_generation_timeout())
             if isinstance(resp, GenerateError):
                 return JSONResponse(
                     status_code=500,
@@ -557,7 +570,7 @@ def create_gateway(
         app.state._pending[req_id] = fut
         try:
             await transport.put(gen_req)
-            resp = await asyncio.wait_for(fut, timeout=60.0)
+            resp = await asyncio.wait_for(fut, timeout=_generation_timeout())
             if isinstance(resp, GenerateError):
                 err_detail = {
                     "type": "error",

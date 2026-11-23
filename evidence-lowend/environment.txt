@@ -1,0 +1,24 @@
+=== ENVIRONMENT FINGERPRINT ===
+date_utc=2026-11-23T13:50:59Z
+os=Arch Linux
+kernel=7.3.4-arch1-2
+arch=x86_64
+cpu=Intel(R) Core(TM) i3-7020U CPU @ 2.30GHz
+cpu_threads=4
+cpu_flags=avx2 fma sse4_2 
+mem_total_line=MemTotal: 3862444 kB
+mem_available_line=MemAvailable: 1650068 kB
+swap=/swapfile file   4G 558.1M   -1
+gpu_nvidia=/usr/bin/bash: line 13: nvidia-smi: command not found
+gpu_rocm=/usr/bin/bash: line 14: rocm-smi: command not found
+dri=by-path card1 renderD128 
+python=Python 3.12.14
+kiln_version=kiln 0.1.0
+git_head=147f7006d126680975a60128199aaab2c8b7746d
+git_branch=master
+backend_versions:
+llama_cpp= 0.3.35
+fastapi= 0.141.1
+uvicorn= 0.53.0
+psutil= 7.2.2
+torch= 2.14.0+cu130
