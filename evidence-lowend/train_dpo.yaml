@@ -1,0 +1,24 @@
+recipe:
+  model:
+    base: raw_materials/models/lowend/Qwen2.5-3B-Instruct
+  data:
+    train: evidence-lowend/data/dpo_pref.jsonl
+    format: auto
+    val_split: 0.0
+  training:
+    epochs: 1
+    lr: 0.00002
+    batch_size: 1
+    quantization: none
+    seed: 1234
+    layer_streaming: true
+    lora:
+      r: 16
+      alpha: 16
+      dropout: 0.05
+  output:
+    dir: evidence-lowend/train_out/dpo
+
+eval:
+  ship:
+    metric_threshold: 0.0
