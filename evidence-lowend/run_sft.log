@@ -1,0 +1,36 @@
+=== SFT START 2026-11-23T14:52:05Z ===
+Run #1 started (sha=a03197e1f172ab0e, mode=sft)
+Auto-detected format: alpaca
+Loading tokenizer: raw_materials/models/lowend/Qwen2.5-3B-Instruct
+╭────────────────────── Layer streaming disk pre-flight ───────────────────────╮
+│ HF/local source: 6.17 GB                                                     │
+│ Fish materialized copy: 0.00 GB (no write required)                          │
+│ Layer-shard cache: 6.17 GB (write required)                                  │
+│ Projected total on disk: 12.34 GB                                            │
+│ Additional writes before training: 6.17 GB                                   │
+│ Free on target volume (layer-shard cache): 163.38 GB                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Preparing layer shards -> 
+/home/joey/.fish/layer-stream/raw_materials__models__lowend__Qwen2.5-3B-Instruct
+Re-sharding layer cache: cache index is missing or unreadable.
+SFT training failed
+Traceback (most recent call last):
+  File "/home/joey/projects/bot/training_setup/Kiln/src/kiln/trainer/sft.py", line 70, in train_sft
+    result = run_fish_trainer(
+             ^^^^^^^^^^^^^^^^^
+  File "/home/joey/projects/bot/training_setup/Kiln/src/kiln/trainer/_fish.py", line 227, in run_fish_trainer
+    wrapper.setup(dataset)
+  File "/home/joey/projects/bot/training_setup/Kiln/src/kiln/fish/trainer/sft.py", line 491, in setup
+    self._setup_streaming_transformers(cfg, tcfg)
+  File "/home/joey/projects/bot/training_setup/Kiln/src/kiln/fish/trainer/stream_setup.py", line 498, in _setup_streaming_transformers
+    plan = build_stream_plan(
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/joey/projects/bot/training_setup/Kiln/src/kiln/fish/utils/layer_stream.py", line 1339, in build_stream_plan
+    tier = choose_tier(store_bytes + embed_bytes, available_ram_bytes, disk_kind)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/joey/projects/bot/training_setup/Kiln/src/kiln/fish/utils/layer_stream.py", line 664, in choose_tier
+    raise ValueError(
+ValueError: layer streaming needs NVMe or more RAM: the base needs 12.3 GB, only 2.8 GB of RAM is free, and the detected disk is 'ssd' (not NVMe). Free RAM, pick a smaller base, or move the model to an NVMe drive.
+Training failed: layer streaming needs NVMe or more RAM: the base needs 12.3 GB,
+only 2.8 GB of RAM is free, and the detected disk is 'ssd' (not NVMe). Free RAM,
+pick a smaller base, or move the model to an NVMe drive.

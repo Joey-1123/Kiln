@@ -1,0 +1,8 @@
+{"instruction": "Explain mixture of experts in one sentence.", "input": "", "output": "A mixture of experts uses a router to send each token to a small subset of specialized neural network experts."}
+{"instruction": "What is QLoRA?", "input": "", "output": "QLoRA fine-tunes a 4-bit quantized base model by training small LoRA adapter matrices on top of it."}
+{"instruction": "Why clamp the context window on a low-RAM laptop?", "input": "", "output": "Because the KV cache grows with context length, so a smaller context keeps serving within available RAM."}
+{"instruction": "What does kiln ship do?", "input": "", "output": "It compares a measured metric against a threshold and returns exit code 0 for SHIP or 2 for DON'T-SHIP."}
+{"instruction": "Name one risk of mmap on a small-RAM box.", "input": "", "output": "Page-cache eviction can re-read model weights from disk on every token, making generation very slow."}
+{"instruction": "What is a semantic exit code?", "input": "", "output": "A process exit status that encodes the kind of outcome, such as 0 for success and 2 for a failed verdict."}
+{"instruction": "How does llama.cpp serve a GGUF on a CPU-only machine?", "input": "", "output": "It memory-maps the quantized GGUF and runs the model with AVX/FMA kernels without a GPU."}
+{"instruction": "What is the purpose of a dataset lint check before training?", "input": "", "output": "It catches empty outputs and invalid rows before GPU hours are spent on a run that learns nothing."}

@@ -1,0 +1,8 @@
+{"prompt": "Explain mixture of experts in one sentence.", "chosen": "A mixture of experts routes each token to a small subset of specialized networks, cutting compute per token.", "rejected": "It is a kind of cake."}
+{"prompt": "What is QLoRA?", "chosen": "QLoRA fine-tunes a quantized base model by training small LoRA adapters, greatly reducing memory use.", "rejected": "QLoRA is a new brand of coffee."}
+{"prompt": "Why clamp the context window on a low-RAM laptop?", "chosen": "To bound the KV cache so the model does not exhaust RAM or swap heavily during generation.", "rejected": "Because long contexts are always less accurate."}
+{"prompt": "What does kiln ship do?", "chosen": "It evaluates a metric against a threshold and encodes SHIP or DON'T-SHIP in the process exit code.", "rejected": "It ships a Docker container to production."}
+{"prompt": "Name one risk of mmap on a small-RAM box.", "chosen": "The OS may evict model pages and re-read them from disk, making decode disk-bound and slow.", "rejected": "It always corrupts the model weights."}
+{"prompt": "What is a semantic exit code?", "chosen": "An exit status whose numeric value identifies the outcome class, so scripts can branch on it.", "rejected": "A special code that makes programs run faster."}
+{"prompt": "How does llama.cpp serve a GGUF on a CPU-only machine?", "chosen": "By memory-mapping the GGUF and running quantized kernels on CPU threads without any GPU.", "rejected": "It secretly uses a remote GPU."}
+{"prompt": "What is the purpose of a dataset lint check before training?", "chosen": "To catch empty or malformed rows before they waste training time and produce a useless adapter.", "rejected": "To make the dataset file smaller."}

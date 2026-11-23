@@ -1,0 +1,40 @@
+=== SFT retry 2026-11-23T14:58:24Z ===
+Run #2 started (sha=a03197e1f172ab0e, mode=sft)
+Auto-detected format: alpaca
+Loading tokenizer: raw_materials/models/lowend/Qwen2.5-3B-Instruct
+╭────────────────────── Layer streaming disk pre-flight ───────────────────────╮
+│ HF/local source: 6.17 GB                                                     │
+│ Fish materialized copy: 0.00 GB (no write required)                          │
+│ Layer-shard cache: 6.17 GB (reusable)                                        │
+│ Projected total on disk: 12.34 GB                                            │
+│ Additional writes before training: 0.00 GB                                   │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Preparing layer shards -> 
+/home/joey/.fish/layer-stream/raw_materials__models__lowend__Qwen2.5-3B-Instruct
+disk kind overridden: using training.stream_disk_kind='nvme' (detected 'ssd')
+╭─────────────────────────── training.stream_layers ───────────────────────────╮
+│ Layer streaming BETA — arch qwen2, tier disk                                 │
+│   base         streamed from disk across 36 layers, nothing held resident    │
+│   VRAM buffers 2 x 308 MB = 617 MB                                           │
+│   resident     1245 MB embeddings + adapters                                 │
+│   peak VRAM    ~6.79 GB at batch 1 x seq 2048 (logits 4.36 GB)               │
+│   ! base does not fit in RAM — streaming from the NVMe disk tier instead.    │
+│ Nothing is held resident, and the slowdown versus the RAM tier is unmeasured │
+│ on this hardware. Set stream_source='ram' to refuse rather than fall back.   │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Layer streaming is BETA: slower than resident training, but this model may not 
+run resident on this card at all.
+`torch_dtype` is deprecated! Use `dtype` instead!
+Layer streaming ready: 36 layers, streamed from DISK (11.10 GB on an NVMe 
+volume, nothing held resident), 2 x 308 MB VRAM buffers
+LoRA applied: 3,686,400 trainable / 3,085,938,688 total (0.12%)
+Map:   0%|          | 0/8 [00:00<?, ? examples/s]return_assistant_tokens_mask==True but chat template does not contain `{% generation %}` keyword.
+Map: 100%|██████████| 8/8 [00:00<00:00, 125.12 examples/s]
+Truncating train dataset:   0%|          | 0/8 [00:00<?, ? examples/s]Truncating train dataset: 100%|██████████| 8/8 [00:00<00:00, 1277.29 examples/s]
+The model is already on multiple devices. Skipping the move to device specified in `args`.
+The tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None, 'pad_token_id': 151643}.
+  0%|          | 0/2 [00:00<?, ?it/s]/home/joey/projects/bot/training_setup/Kiln/.venv/lib/python3.12/site-packages/torch/utils/data/dataloader.py:759: UserWarning: 'pin_memory' argument is set as true but no accelerator is found, then device pinned memory won't be used.
+  super().__init__(loader)
+ 50%|█████     | 1/2 [09:28<09:28, 568.82s/it]100%|██████████| 2/2 [18:38<00:00, 557.75s/it]                                              100%|██████████| 2/2 [18:42<00:00, 557.75s/it]100%|██████████| 2/2 [18:42<00:00, 561.06s/it]
+{'train_runtime': 1122.12, 'train_samples_per_second': 0.007, 'train_steps_per_second': 0.002, 'train_loss': 5.401839733123779, 'entropy': 1.7562811970710754, 'num_tokens': 506.0, 'mean_token_accuracy': 0.3638485111296177, 'epoch': 1.0}
+Training complete. Adapter: evidence-lowend/train_out/sft/adapter
