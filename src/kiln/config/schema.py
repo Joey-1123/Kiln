@@ -116,6 +116,20 @@ class ServeConfig(BaseModel):
         description="llama.cpp prefill batch size (default: library default 512). "
         "Lower values (128/256) cut the prefill scratch spike on low-RAM boxes.",
     )
+    n_ubatch: int | None = Field(
+        None,
+        description="llama.cpp physical micro-batch size. 640 was measured "
+        "faster than the 512 default on an RX 7900 GRE with Inkling-2-Mini.",
+    )
+    n_gpu_layers: int | None = Field(
+        None,
+        description="llama.cpp layers to offload to GPU (Vulkan/HIP wheel required). "
+        "99 offloads all layers; 0 is CPU-only.",
+    )
+    flash_attn: bool | None = Field(
+        None,
+        description="Enable llama.cpp flash attention (large prefill speedup).",
+    )
     use_mmap: bool = Field(
         True,
         description="Memory-map the GGUF so the OS demand-pages weights (default). "

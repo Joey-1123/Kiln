@@ -78,6 +78,9 @@ class CPUBackend:
         n_ctx: int | None = None,
         n_threads: int | None = None,
         n_batch: int | None = None,
+        n_ubatch: int | None = None,
+        n_gpu_layers: int | None = None,
+        flash_attn: bool | None = None,
         use_mmap: bool | None = None,
         use_mlock: bool | None = None,
         kv_cache_quant: str | None = None,
@@ -86,7 +89,9 @@ class CPUBackend:
 
         All knobs map 1:1 to ``llama_cpp.Llama`` constructor args. ``n_ctx``
         defaults to 4096; ``n_threads`` defaults to physical core count
-        (hyper-threads inflate llama.cpp CPU contention).
+        (hyper-threads inflate llama.cpp CPU contention). ``n_gpu_layers``
+        offloads layers to a Vulkan/HIP accelerator when the installed wheel
+        supports it; 0 keeps the CPU-only behaviour.
         """
         from llama_cpp import Llama
 
@@ -100,6 +105,12 @@ class CPUBackend:
             use_mlock = False
         if n_batch is None:
             n_batch = 256
+        if n_ubatch is None:
+            n_ubatch = 512
+        if n_gpu_layers is None:
+            n_gpu_layers = 0
+        if flash_attn is None:
+            flash_attn = False
         kv_quant = kv_cache_quant or "f16"
         if kv_quant not in ("f16", "q8_0"):
             raise ValueError(f"Unsupported KV cache quant: {kv_quant}")
@@ -114,16 +125,19 @@ class CPUBackend:
         kv_type = GGML_TYPE_Q8_0 if kv_quant == "q8_0" else GGML_TYPE_F16
 
         log.info(
-            "Loading CPU model: %s (n_ctx=%d, n_threads=%d, n_batch=%s, "
-            "mmap=%s, mlock=%s, kv=%s)",
+            "Loading llama.cpp model: %s (n_ctx=%d, n_threads=%d, n_batch=%s, "
+            "n_ubatch=%s, n_gpu_layers=%s, flash=%s, mmap=%s, mlock=%s, kv=%s)",
             model_path, n_ctx, n_threads, n_batch or "default",
-            use_mmap, use_mlock, kv_quant,
+            n_ubatch, n_gpu_layers, flash_attn, use_mmap, use_mlock, kv_quant,
         )
         self._llm = Llama(
             model_path=model_path,
             n_ctx=n_ctx,
             n_threads=n_threads,
             n_batch=n_batch,
+            n_ubatch=n_ubatch,
+            n_gpu_layers=n_gpu_layers,
+            flash_attn=flash_attn,
             use_mmap=use_mmap,
             use_mlock=use_mlock,
             type_k=kv_type,

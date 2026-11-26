@@ -123,6 +123,9 @@ class LoadModelRequest:
     n_ctx: int | None = None  # llama.cpp context length override
     n_threads: int | None = None  # llama.cpp CPU threads override
     n_batch: int | None = None  # llama.cpp prefill batch size
+    n_ubatch: int | None = None  # llama.cpp physical micro-batch size
+    n_gpu_layers: int | None = None  # llama.cpp GPU offload layers (0 = CPU only)
+    flash_attn: bool | None = None  # llama.cpp flash attention
     use_mmap: bool | None = None  # llama.cpp weight memory mapping
     use_mlock: bool | None = None  # llama.cpp pin weights in RAM
     kv_cache_quant: str | None = None  # "f16" | "q8_0" (type_k/type_v)
