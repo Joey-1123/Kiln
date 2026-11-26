@@ -121,11 +121,21 @@ class TestSerialize:
 
     def test_roundtrip_load_model(self):
         """LoadModelRequest and ModelLoaded should survive roundtrip."""
-        req = LoadModelRequest(request_id="l1", model_path="/models/llama", backend="cuda")
+        req = LoadModelRequest(
+            request_id="l1",
+            model_path="/models/llama",
+            backend="cuda",
+            n_ubatch=640,
+            n_gpu_layers=99,
+            flash_attn=True,
+        )
         data = serialize(req)
         restored = deserialize(data)
         assert isinstance(restored, LoadModelRequest)
         assert restored.model_path == "/models/llama"
+        assert restored.n_ubatch == 640
+        assert restored.n_gpu_layers == 99
+        assert restored.flash_attn is True
 
         resp = ModelLoaded(request_id="l1", model_path="/models/llama", backend="cuda")
         data = serialize(resp)
