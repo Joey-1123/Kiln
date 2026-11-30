@@ -477,6 +477,25 @@ def serve(
         typer.Option("--n-threads", help="llama.cpp CPU thread count "
                      "(default: physical cores)."),
     ] = None,
+    n_gpu_layers: Annotated[
+        Optional[int],
+        typer.Option(
+            "--ngl",
+            help="llama.cpp layers to offload to GPU (Vulkan/HIP wheel). "
+                 "99 offloads all layers; 0 is CPU-only.",
+        ),
+    ] = None,
+    n_ubatch: Annotated[
+        Optional[int],
+        typer.Option("--n-ubatch", help="llama.cpp physical micro-batch size (e.g. 640)."),
+    ] = None,
+    flash_attn: Annotated[
+        Optional[bool],
+        typer.Option(
+            "--flash-attn",
+            help="Enable llama.cpp flash attention (large prefill speedup).",
+        ),
+    ] = None,
     token: Annotated[
         Optional[str],
         typer.Option(
@@ -647,6 +666,38 @@ def serve(
         console.print(
             "[dim]Low-RAM profile: mmap on, mlock off, KV q8_0, n_batch "
             f"{load_defaults.n_batch}, n_ctx {load_defaults.n_ctx} "
+            "(override per-load via POST /v1/load).[/dim]"
+        )
+
+    from dataclasses import replace
+
+    from kiln.engine.messages import LoadModelRequest as LoadReq
+
+    if load_defaults is None:
+        load_defaults = LoadReq(model_path="")
+    gpu_overrides: dict[str, Any] = {}
+    layers = n_gpu_layers if n_gpu_layers is not None else (
+        serve_cfg.n_gpu_layers if serve_cfg else None
+    )
+    ubatch = n_ubatch if n_ubatch is not None else (
+        serve_cfg.n_ubatch if serve_cfg else None
+    )
+    flash = flash_attn if flash_attn is not None else (
+        serve_cfg.flash_attn if serve_cfg else None
+    )
+    if layers is not None:
+        gpu_overrides["n_gpu_layers"] = layers
+    if ubatch is not None:
+        gpu_overrides["n_ubatch"] = ubatch
+    if flash is not None:
+        gpu_overrides["flash_attn"] = flash
+    if gpu_overrides:
+        load_defaults = replace(load_defaults, **gpu_overrides)
+        console.print(
+            "[dim]llama.cpp acceleration defaults: "
+            f"n_gpu_layers={layers if layers is not None else 'unset'}, "
+            f"n_ubatch={ubatch if ubatch is not None else 'unset'}, "
+            f"flash_attn={flash if flash is not None else 'unset'} "
             "(override per-load via POST /v1/load).[/dim]"
         )
 
@@ -1033,6 +1084,15 @@ def benchmark(
     n_batch: Annotated[
         int, typer.Option("--n-batch", help="llama.cpp prefill batch (0 = default).")
     ] = 0,
+    n_ubatch: Annotated[
+        int, typer.Option("--n-ubatch", help="llama.cpp micro-batch (0 = default).")
+    ] = 0,
+    n_gpu_layers: Annotated[
+        int, typer.Option("--ngl", help="GPU layers to offload (0 = CPU only).")
+    ] = 0,
+    flash_attn: Annotated[
+        bool, typer.Option("--flash-attn", help="llama.cpp flash attention.")
+    ] = False,
     kv_cache_quant: Annotated[
         Optional[str],
         typer.Option("--kv-quant", help="KV cache quant: f16 | q8_0."),
@@ -1110,6 +1170,9 @@ def benchmark(
                 n_ctx=ctx if ctx > 0 else None,
                 n_threads=n_threads,
                 n_batch=n_batch if n_batch > 0 else None,
+                n_ubatch=n_ubatch if n_ubatch > 0 else None,
+                n_gpu_layers=n_gpu_layers if n_gpu_layers > 0 else None,
+                flash_attn=flash_attn,
                 use_mmap=mmap,
                 use_mlock=mlock,
                 kv_cache_quant=kv_cache_quant,

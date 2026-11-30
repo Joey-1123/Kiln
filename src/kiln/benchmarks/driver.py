@@ -89,6 +89,9 @@ async def _load_model(
     n_ctx: int | None = None,
     n_threads: int | None = None,
     n_batch: int | None = None,
+    n_ubatch: int | None = None,
+    n_gpu_layers: int | None = None,
+    flash_attn: bool | None = None,
     use_mmap: bool | None = None,
     use_mlock: bool | None = None,
     kv_cache_quant: str | None = None,
@@ -117,6 +120,9 @@ async def _load_model(
             n_ctx=n_ctx,
             n_threads=n_threads,
             n_batch=n_batch,
+            n_ubatch=n_ubatch,
+            n_gpu_layers=n_gpu_layers,
+            flash_attn=flash_attn,
             use_mmap=use_mmap,
             use_mlock=use_mlock,
             kv_cache_quant=kv_cache_quant,
@@ -179,6 +185,9 @@ async def run_benchmark(
     n_ctx: int | None = None,
     n_threads: int | None = None,
     n_batch: int | None = None,
+    n_ubatch: int | None = None,
+    n_gpu_layers: int | None = None,
+    flash_attn: bool | None = None,
     use_mmap: bool | None = None,
     use_mlock: bool | None = None,
     kv_cache_quant: str | None = None,
@@ -212,6 +221,9 @@ async def run_benchmark(
             n_ctx=n_ctx,
             n_threads=n_threads,
             n_batch=n_batch,
+            n_ubatch=n_ubatch,
+            n_gpu_layers=n_gpu_layers,
+            flash_attn=flash_attn,
             use_mmap=use_mmap,
             use_mlock=use_mlock,
             kv_cache_quant=kv_cache_quant,
@@ -266,6 +278,12 @@ async def run_benchmark(
             load_knobs_dict["n_threads"] = n_threads
         if n_batch is not None:
             load_knobs_dict["n_batch"] = n_batch
+        if n_ubatch is not None:
+            load_knobs_dict["n_ubatch"] = n_ubatch
+        if n_gpu_layers is not None:
+            load_knobs_dict["n_gpu_layers"] = n_gpu_layers
+        if flash_attn is not None:
+            load_knobs_dict["flash_attn"] = flash_attn
         if use_mmap is not None:
             load_knobs_dict["use_mmap"] = use_mmap
         if use_mlock is not None:

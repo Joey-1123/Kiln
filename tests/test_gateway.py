@@ -433,6 +433,9 @@ class TestRoundTrip:
                         "n_ctx": 1024,
                         "n_threads": 4,
                         "n_batch": 128,
+                        "n_ubatch": 640,
+                        "n_gpu_layers": 99,
+                        "flash_attn": True,
                         "use_mmap": True,
                         "use_mlock": False,
                         "kv_cache_quant": "q8_0",
@@ -448,6 +451,9 @@ class TestRoundTrip:
         assert req.n_ctx == 1024
         assert req.n_threads == 4
         assert req.n_batch == 128
+        assert req.n_ubatch == 640
+        assert req.n_gpu_layers == 99
+        assert req.flash_attn is True
         assert req.use_mmap is True
         assert req.use_mlock is False
         assert req.kv_cache_quant == "q8_0"
@@ -531,6 +537,9 @@ class TestRoundTrip:
             backend="cpu",
             n_ctx=1024,
             n_batch=128,
+            n_ubatch=640,
+            n_gpu_layers=99,
+            flash_attn=True,
             use_mmap=True,
             use_mlock=False,
             kv_cache_quant="q8_0",
@@ -578,6 +587,9 @@ class TestRoundTrip:
         assert req.backend == "cpu"
         assert req.n_ctx == 1024
         assert req.n_batch == 128
+        assert req.n_ubatch == 640
+        assert req.n_gpu_layers == 99
+        assert req.flash_attn is True
         assert req.kv_cache_quant == "q8_0"
         # A TokenDelta for a streaming request must never resolve an unrelated
         # pending waiter, and a non-streaming chat waiter still resolves.
