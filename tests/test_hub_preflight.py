@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 import pytest
 
 from kiln.hub.auth import clear_token, load_token, save_token, token_path
-from kiln.hub.preflight import DiskPreflight, preflight
+from kiln.hub.preflight import DiskPreflight, disk_free, preflight
 from kiln.utils.errors import KilnError
 
 
@@ -56,3 +59,29 @@ def test_token_roundtrip_and_env_precedence(tmp_path, monkeypatch):
     assert clear_token()
     assert not clear_token()  # second removal reports absence
     assert load_token() is None
+
+
+def test_disk_free_nonexistent_dest_does_not_raise(tmp_path):
+    dest = tmp_path / "new_dir" / "nested"
+    assert not dest.exists()
+    assert disk_free(str(dest)) >= 0
+
+
+def test_disk_free_measures_nearest_existing_ancestor(tmp_path, monkeypatch):
+    existing = tmp_path / "existing"
+    existing.mkdir()
+    dest = existing / "a" / "b"
+    calls: list[Path] = []
+
+    class _Usage:
+        free = 12345
+
+    def fake_disk_usage(path):
+        calls.append(Path(path))
+        if not Path(path).exists():
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return _Usage()
+
+    monkeypatch.setattr(shutil, "disk_usage", fake_disk_usage)
+    assert disk_free(str(dest)) == 12345
+    assert calls == [existing]

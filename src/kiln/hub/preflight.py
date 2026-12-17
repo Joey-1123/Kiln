@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
+from pathlib import Path
 
 from kiln.utils.errors import KilnError
 
@@ -43,8 +44,16 @@ def _safety_margin(model_bytes: int) -> int:
 
 
 def disk_free(path: str) -> int:
-    """Free bytes available at ``path`` (isolated for testing)."""
-    usage = shutil.disk_usage(path)
+    """Free bytes available at ``path`` (isolated for testing).
+
+    ``path`` may not exist yet (for example a fresh ``--dest`` directory that
+    ``snapshot_download`` has not created), so measure the nearest existing
+    ancestor directory instead of raising ``FileNotFoundError``.
+    """
+    target = Path(path)
+    while not target.exists() and target.parent != target:
+        target = target.parent
+    usage = shutil.disk_usage(target)
     return usage.free
 
 
